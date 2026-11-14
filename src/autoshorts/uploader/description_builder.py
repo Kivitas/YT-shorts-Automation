@@ -66,15 +66,32 @@ def truncate_on_word(text: str, max_len: int) -> str:
 
 
 def sanitize_youtube_text(text: str) -> str:
-    """Remove or sanitize characters forbidden by YouTube Data API (< and >).
+    """Remove or sanitize characters forbidden by YouTube Data API (< and >) and caption noise.
 
     The YouTube API rejects any title or description containing raw angle brackets
-    to prevent HTML injection and XSS.
+    to prevent HTML injection and XSS. Also strips bracketed sound-effect markers
+    such as [music], [applause], [laughter], and ♪.
     """
     if not text:
         return ""
-    # Strip '<' and '>'
-    cleaned = text.replace("<", "").replace(">", "")
+    import re
+    cleaned = text.replace("<", "").replace(">", "").replace("♪", "")
+    # Strip any bracketed audio events e.g. [music], [Groaning], [applause], [sfx]
+    cleaned = re.sub(
+        r"\[[\w\s:.-]*(?:music|applause|laughter|cheering|inaudible|silence|sfx|sound|groan|groaning|gasp|sigh|singing|beat)[\w\s:.-]*\]",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\([\w\s:.-]*(?:music|applause|laughter|cheering|inaudible|silence|sfx|sound|groan|groaning|gasp|sigh|singing|beat)[\w\s:.-]*\)",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Clean up orphaned separators and whitespace
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"^\s*[-|:,.]+\s*", "", cleaned)
     return cleaned.strip()
 
 

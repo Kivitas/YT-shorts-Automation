@@ -72,12 +72,35 @@ def _normalize_background_style(raw: Any, fallback_text: str = "") -> str:
     return _heuristic_background_style(fallback_text)
 
 
+def _strip_audio_events_from_text(text: str) -> str:
+    """Strip bracketed and parenthesized sound effect markers from text."""
+    if not text:
+        return ""
+    cleaned = text.replace("♪", "")
+    cleaned = re.sub(
+        r"\[[\w\s:.-]*(?:music|applause|laughter|cheering|inaudible|silence|sfx|sound|groan|groaning|gasp|sigh|singing|beat)[\w\s:.-]*\]",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\([\w\s:.-]*(?:music|applause|laughter|cheering|inaudible|silence|sfx|sound|groan|groaning|gasp|sigh|singing|beat)[\w\s:.-]*\)",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return re.sub(r"^[-|:,.]+\s*", "", cleaned).strip()
+
+
 def _format_hook_fallback(transcript_text: str) -> str:
     """Rule-based fallback hook question or first sentence (max 8 words)."""
-    sentences = re.split(r"(?<=[.?!])\s+", transcript_text.strip())
+    clean_text = _strip_audio_events_from_text(transcript_text)
+    sentences = re.split(r"(?<=[.?!])\s+", clean_text.strip())
     for s in sentences:
-        if "?" in s:
-            return s.strip()
+        s_clean = s.strip()
+        if "?" in s_clean and len(s_clean) > 3:
+            return s_clean
     if sentences and sentences[0].strip():
         words = sentences[0].split()
         return " ".join(words[:8])
@@ -86,7 +109,7 @@ def _format_hook_fallback(transcript_text: str) -> str:
 
 def _clean_hook_text(raw_hook: Any, fallback_text: str) -> str:
     """Sanitize LLM hook text or fall back to deterministic excerpt hook."""
-    hook = str(raw_hook or "").replace('"', "").replace("'", "").strip()
+    hook = _strip_audio_events_from_text(str(raw_hook or "").replace('"', "").replace("'", ""))
     if hook:
         return hook
     return _format_hook_fallback(fallback_text)
@@ -94,7 +117,8 @@ def _clean_hook_text(raw_hook: Any, fallback_text: str) -> str:
 
 def _format_title_fallback(transcript_text: str) -> str:
     """Rule-based fallback title under 60 chars ending with #Shorts."""
-    words = transcript_text.strip().split()
+    clean_text = _strip_audio_events_from_text(transcript_text)
+    words = clean_text.strip().split()
     first_chunk = " ".join(words[:6])
     clean_chunk = re.sub(r"[^\w\s]", "", first_chunk).title() or "Viral Moment"
     return f"{clean_chunk[:45]} #Shorts"
@@ -102,7 +126,7 @@ def _format_title_fallback(transcript_text: str) -> str:
 
 def _clean_short_title(raw_title: Any, fallback_text: str) -> str:
     """Sanitize LLM title to <= 60 chars ending with #Shorts."""
-    title = str(raw_title or "").replace('"', "").replace("'", "").strip()
+    title = _strip_audio_events_from_text(str(raw_title or "").replace('"', "").replace("'", ""))
     if not title:
         return _format_title_fallback(fallback_text)
     if not title.endswith("#Shorts"):

@@ -348,41 +348,63 @@ class FasterWhisperTranscriber:
         return self._model
 
     def transcribe(
-        self, audio_path: Path, initial_prompt: str | None = None
+        self,
+        audio_path: Path,
+        initial_prompt: str | None = None,
+        vad_filter: bool = True,
     ) -> list[dict[str, Any]]:
         """Transcribe an audio file into timed segments with word timestamps."""
         model = self._get_model()
         kwargs: dict[str, Any] = {
             "word_timestamps": True,
-            "vad_filter": True,
+            "vad_filter": vad_filter,
         }
         if initial_prompt:
-            kwargs["initial_prompt"] = initial_prompt
+            prompt_tokens = initial_prompt.split()[:150]
+            kwargs["initial_prompt"] = " ".join(prompt_tokens)
         segments, _info = model.transcribe(
             str(audio_path),
             **kwargs,
         )
         results: list[dict[str, Any]] = []
+        from autoshorts.media.ass_styler import is_audio_event_token
+
         for seg in segments:
             words_list = []
             if seg.words:
                 for w in seg.words:
-                    words_list.append(
-                        {
-                            "word": w.word,
-                            "start": float(w.start),
-                            "end": float(w.end),
-                            "probability": float(w.probability),
-                        }
-                    )
-            results.append(
-                {
-                    "start": float(seg.start),
-                    "end": float(seg.end),
-                    "text": seg.text.strip(),
-                    "words": words_list,
-                }
+                    word_clean = str(w.word).strip()
+                    if word_clean and not is_audio_event_token(word_clean):
+                        words_list.append(
+                            {
+                                "word": w.word,
+                                "start": float(w.start),
+                                "end": float(w.end),
+                                "probability": float(w.probability),
+                            }
+                        )
+            text_clean = seg.text.strip()
+            if is_audio_event_token(text_clean):
+                continue
+            if words_list or (text_clean and not is_audio_event_token(text_clean)):
+                results.append(
+                    {
+                        "start": float(seg.start),
+                        "end": float(seg.end),
+                        "text": text_clean,
+                        "words": words_list,
+                    }
+                )
+
+        # Automatic fallback: if vad_filter=True returned no words (e.g. gameplay audio or loud music),
+        # retry with vad_filter=False so background sound effects do not silence the speaker.
+        if vad_filter and not any(s.get("words") for s in results):
+            logger.info(
+                "Whisper vad_filter=True returned no words for %s; retrying with vad_filter=False",
+                audio_path.name,
             )
+            return self.transcribe(audio_path, initial_prompt=initial_prompt, vad_filter=False)
+
         return results
 
     def align_words(
@@ -392,11 +414,15 @@ class FasterWhisperTranscriber:
     ) -> list[dict[str, Any]]:
         """Extract precise word-level start and end timestamps for karaoke subtitle styling."""
         segments = self.transcribe(audio_path, initial_prompt=text if text else None)
+        from autoshorts.media.ass_styler import is_audio_event_token
+
         words: list[dict[str, Any]] = []
         for seg in segments:
-            words.extend(seg.get("words", []))
+            for w in seg.get("words", []):
+                if not is_audio_event_token(w.get("word", "")):
+                    words.append(w)
         if text and words:
-            ref_tokens = text.split()
+            ref_tokens = [t for t in text.split() if not is_audio_event_token(t)]
             if ref_tokens:
                 import difflib
 
@@ -1165,7 +1191,7 @@ class FFmpegCompositor:
         """Input 0: the source clip, seeked to the hook start and limited to the target duration."""
         args: list[str] = []
         if trim.hook_in > 0:
-            args.extend(["-ss", f"{trim.hook_in:.3f}"])
+            args.extend(["-accurate_seek", "-ss", f"{trim.hook_in:.3f}"])
         args.extend(["-t", f"{trim.target_duration:.3f}", "-i", str(src)])
         return args
 

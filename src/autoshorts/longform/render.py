@@ -16,7 +16,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from autoshorts.core.paths import get_output_dir, get_work_dir
+from autoshorts.longform.background_director import get_background_director
 from autoshorts.longform.drawer import FPS, HEIGHT, WIDTH, render_scene_frames, scenes_for_topic
+from autoshorts.longform.presenter_stage import PresenterStage
 from autoshorts.longform.script import build_script, description_for
 from autoshorts.longform.sfx import (
     mix_events,
@@ -368,7 +370,17 @@ _ENCODE_STALL_TIMEOUT_SEC = 180.0
 def _encode(
     sections: list[SectionAudio], title: str, audio: Path, out_path: Path, scenes: tuple[str, ...]
 ) -> None:
-    frames = render_scene_frames(sections, title, scenes=scenes)
+    director = get_background_director()
+    presenter = PresenterStage.create_duo_stage()
+    # Auto-hide presenters mid-section so graphic explainers & 1-line subtitles hold full stage focus
+    presenter.auto_hide.add_salience_span(5.0, 10.5, salience=0.95)
+    frames = render_scene_frames(
+        sections,
+        title,
+        scenes=scenes,
+        background_director=director,
+        presenter=presenter,
+    )
     cmd = [
         get_ffmpeg_path(), "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",

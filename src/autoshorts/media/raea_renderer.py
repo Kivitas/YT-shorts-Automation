@@ -71,9 +71,9 @@ MEDIA_MODES = ("static", "path")
 
 # Caption looks per project style preset (see core/config.py SubtitlePreset).
 CAPTION_PRESETS: dict[str, dict[str, Any]] = {
-    "kurz": {"fontSize": 60, "wordsPerPage": 3, "uppercase": True, "stroke": 6},
+    "kurz": {"fontSize": 44, "wordsPerPage": 3, "uppercase": True, "stroke": 5},
     "neon": {
-        "fontSize": 76,
+        "fontSize": 46,
         "wordsPerPage": 3,
         "uppercase": True,
         "activeColor": "#39FF14",
@@ -81,35 +81,35 @@ CAPTION_PRESETS: dict[str, dict[str, Any]] = {
         "stroke": 5,
     },
     "minimal": {
-        "fontSize": 64,
+        "fontSize": 44,
         "wordsPerPage": 4,
         "uppercase": False,
         "activeColor": "#FFFFFF",
         "stroke": 3,
     },
     "pill": {
-        "fontSize": 66,
+        "fontSize": 46,
         "wordsPerPage": 3,
         "uppercase": False,
         "pill": "rgba(0,0,0,0.72)",
         "stroke": 0,
     },
     "hormozi": {
-        "fontSize": 84,
+        "fontSize": 50,
         "wordsPerPage": 2,
         "uppercase": True,
         "activeColor": "#FFE600",
-        "stroke": 8,
+        "stroke": 6,
     },
     "mrbeast": {
-        "fontSize": 88,
+        "fontSize": 52,
         "wordsPerPage": 2,
         "uppercase": True,
         "activeColor": "#FFD400",
-        "stroke": 10,
+        "stroke": 7,
     },
     "cyberpunk": {
-        "fontSize": 72,
+        "fontSize": 48,
         "wordsPerPage": 3,
         "uppercase": True,
         "activeColor": "#00F0FF",
@@ -117,13 +117,13 @@ CAPTION_PRESETS: dict[str, dict[str, Any]] = {
         "stroke": 5,
     },
     "cinematic": {
-        "fontSize": 60,
+        "fontSize": 44,
         "wordsPerPage": 4,
         "uppercase": False,
         "activeColor": "#FFFFFF",
         "stroke": 2,
     },
-    "rapid": {"fontSize": 84, "wordsPerPage": 2, "uppercase": True, "stroke": 8},
+    "rapid": {"fontSize": 48, "wordsPerPage": 2, "uppercase": True, "stroke": 6},
 }
 DEFAULT_CAPTION_PRESET = "kurz"
 
@@ -405,6 +405,11 @@ def _caption_props(request: RenderRequest, plan: dict[str, Any]) -> dict[str, An
     ):
         if plan.get(src_key):
             preset[dst_key] = plan[src_key]
+    if request.branding.get("font_size"):
+        try:
+            preset["fontSize"] = int(request.branding["font_size"])
+        except (ValueError, TypeError):
+            pass
     preset.setdefault("activeColor", "#FFE600")
     preset.setdefault("primaryColor", "#FFFFFF")
     preset.setdefault("glow", None)
@@ -444,7 +449,7 @@ def _chyron_props(request: RenderRequest, hook_text: str | None) -> dict[str, An
 def _progress_props(request: RenderRequest, seam_y: int | None) -> dict[str, Any] | None:
     b = request.branding
     pos = str(b.get("progress_bar_position", "seam")).lower()
-    if pos == "none":
+    if pos in ("none", "off", "false", "disabled", ""):
         return None
     h = int(b.get("progress_bar_height", 12))
     if pos == "bottom":

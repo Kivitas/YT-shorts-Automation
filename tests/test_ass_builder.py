@@ -468,3 +468,39 @@ def test_emoji_font_wrapping_windows():
     script = build_ass_script(words, hook_title="Warning ⚡")
     assert r"{\fnSegoe UI Emoji}🔥{\fnMontserrat ExtraBold}" in script
     assert r"{\fnSegoe UI Emoji}⚡{\fnMontserrat Black}" in script
+
+
+def test_audio_event_filtering_drops_music_tokens():
+    """Verify that non-speech audio events ([music], (applause), ♪) are omitted from subtitles."""
+    from autoshorts.media.ass_styler import chunk_words, is_audio_event_token
+
+    assert is_audio_event_token("[music]")
+    assert is_audio_event_token("[MUSIC]")
+    assert is_audio_event_token("(music)")
+    assert is_audio_event_token("[applause]")
+    assert is_audio_event_token("[laughter]")
+    assert is_audio_event_token("♪")
+    assert not is_audio_event_token("Rockstar")
+    assert not is_audio_event_token("GTA")
+
+    raw_words = [
+        {"word": "[music]", "start": 0.0, "end": 0.5},
+        {"word": "[music]", "start": 0.5, "end": 1.0},
+        {"word": "Look", "start": 1.0, "end": 1.3},
+        {"word": "at", "start": 1.3, "end": 1.5},
+        {"word": "this", "start": 1.5, "end": 1.8},
+        {"word": "[applause]", "start": 1.8, "end": 2.2},
+    ]
+
+    chunks = chunk_words(raw_words)
+    assert len(chunks) >= 1
+    # Check that [music] and [applause] are completely absent
+    for c in chunks:
+        assert "[music]" not in c.text.lower()
+        assert "[applause]" not in c.text.lower()
+
+    # And build_ass_script contains only the spoken words
+    script = build_ass_script(raw_words)
+    assert "[MUSIC]" not in script
+    assert "[music]" not in script
+    assert "LOOK" in script or "Look" in script

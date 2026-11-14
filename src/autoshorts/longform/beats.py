@@ -1701,6 +1701,7 @@ def draw_beat(
     *,
     text: bool = True,
     draw_background: bool = True,
+    draw_figure: bool = True,
 ) -> None:
     """Draw the full scene for one shot time ``t`` onto ``img`` in place.
 
@@ -1734,28 +1735,29 @@ def draw_beat(
     if _is_space_topic(section_text):
         _draw_space(img, t, pal.blue, pal.highlight)
 
-    joints, origin, sprite_scale, rig_scale = _figure_placement(plan, start, section_text, t)
-    _draw_figure_base(img, plan, joints, origin, sprite_scale)
-    if not draw_sprite_rig(
-        img,
-        joints,
-        origin,
-        sprite_scale,
-        expression=plan.expression,
-        t=t,
-        mirror=plan.mirror,
-    ):
-        draw_rig(
+    if draw_figure:
+        joints, origin, sprite_scale, rig_scale = _figure_placement(plan, start, section_text, t)
+        _draw_figure_base(img, plan, joints, origin, sprite_scale)
+        if not draw_sprite_rig(
             img,
-            _rig_pose(plan, start, t),
+            joints,
             origin,
-            rig_scale,
+            sprite_scale,
             expression=plan.expression,
-            headband=plan.headband,
             t=t,
             mirror=plan.mirror,
-            head_turn=_head_turn(section_text),
-        )
+        ):
+            draw_rig(
+                img,
+                _rig_pose(plan, start, t),
+                origin,
+                rig_scale,
+                expression=plan.expression,
+                headband=plan.headband,
+                t=t,
+                mirror=plan.mirror,
+                head_turn=_head_turn(section_text),
+            )
 
     # Action FX & Sleep Z's
     if plan.pose in ("box_punch", "climb_slope"):

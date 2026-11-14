@@ -1174,9 +1174,20 @@ def _draw_scene(
             sa.words,
             text=False,
             draw_background=False,
+            draw_figure=(presenter is None),
         )
     else:
-        draw_beat(img, plan, t, 0.0, section_seconds, sa.section.narration, sa.words, text=False)
+        draw_beat(
+            img,
+            plan,
+            t,
+            0.0,
+            section_seconds,
+            sa.section.narration,
+            sa.words,
+            text=False,
+            draw_figure=(presenter is None),
+        )
 
     img = _shot_camera(img, shot, t_in_shot, camera_zoom)
     if presenter is not None:
@@ -1184,7 +1195,7 @@ def _draw_scene(
         # drive the mouth. Dismissed or hidden presenters draw nothing.
         presenter.update_and_draw(img, t, words=sa.words, draw_stage_floor=False)
     # Text goes on after the camera, so the zoom cannot push the narration into the letterbox.
-    draw_beat_text(img, plan, t, 0.0, section_seconds, sa.section.narration)
+    draw_beat_text(img, plan, t, 0.0, section_seconds, sa.section.narration, words=sa.words)
     _draw_chrome(ImageDraw.Draw(img), index, sa.section.heading or title, sa.section.narration)
     # The heading sits in the bottom bar, so it is painted after the letterbox.
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
@@ -1234,7 +1245,7 @@ def render_scene_frame(
         draw_beat(img, plan, t, 0.0, sa.duration, sa.section.narration, sa.words, text=False)
 
     img = _shot_camera(img, shot, t_in_shot, camera_zoom, focus_xy=focus_xy)
-    draw_beat_text(img, plan, t, 0.0, sa.duration, sa.section.narration)
+    draw_beat_text(img, plan, t, 0.0, sa.duration, sa.section.narration, words=sa.words)
     _draw_chrome(ImageDraw.Draw(img), index, sa.section.heading or title, sa.section.narration)
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     _paint_heading(layer, sa.section.heading, t)

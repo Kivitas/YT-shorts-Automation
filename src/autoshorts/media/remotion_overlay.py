@@ -92,6 +92,7 @@ def write_caption_plan(
     style_preset: str = "rapid",
     fps: int = OVERLAY_FPS,
     top_percent: float | None = None,
+    font_size: int | None = None,
 ) -> Path:
     """Write the Remotion input props as JSON.
 
@@ -100,15 +101,23 @@ def write_caption_plan(
     prop is named ``bottomPercent`` for historical reasons but is applied as CSS ``top``). Use
     ``cam_layout.caption_top_percent`` for the cam_gameplay layout so captions sit under the seam.
     """
+    from autoshorts.media.ass_styler import is_audio_event_token
+
     words_per_page = 2 if style_preset == "rapid" else 3
+    resolved_font_size = font_size if font_size is not None else 46
+    clean_words = [
+        {"text": w.word, "start": w.start, "end": w.end}
+        for w in words
+        if not is_audio_event_token(w.word)
+    ]
     payload = {
-        "words": [{"text": w.word, "start": w.start, "end": w.end} for w in words],
+        "words": clean_words,
         "durationSec": max(0.5, float(duration_sec)),
         "fps": fps,
         "wordsPerPage": words_per_page,
         "activeColor": rgb_to_hex(ACCENT_YELLOW),
         "primaryColor": rgb_to_hex(TEXT_PRIMARY),
-        "fontSize": 60 if style_preset == "kurz" else (84 if style_preset == "rapid" else 76),
+        "fontSize": resolved_font_size,
         "bottomPercent": 38 if top_percent is None else min(max(float(top_percent), 5.0), 85.0),
     }
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -20,7 +20,7 @@ from autoshorts.core.render_spec import (
 from autoshorts.decider.format_classifier import classify_format
 from autoshorts.decider.style import choose_style
 from autoshorts.edit_planner.edl_schema import create_empty_edl
-from autoshorts.media.ass_styler import write_ass_file
+from autoshorts.media.ass_styler import is_audio_event_token, write_ass_file
 from autoshorts.media.audio_master import normalize_two_pass
 from autoshorts.media.cam_layout import (
     cam_layout_from_config,
@@ -473,7 +473,7 @@ class MediaMixin:
                     with open(aligned_words_cache, encoding="utf-8") as f:
                         cached_data = json.load(f)
                         if isinstance(cached_data, list) and cached_data:
-                            words = cached_data
+                            words = [w for w in cached_data if not is_audio_event_token(w.get("word", ""))]
                             timing_source = "cached_alignment"
                             logger.info(
                                 "Job %s: Loaded %d words from cached aligned_words.json",
@@ -488,16 +488,60 @@ class MediaMixin:
                 try:
                     wav_path = work_dir / f"{job.id}_cut.wav"
                     extract_16khz_mono_wav(raw_cut_path, wav_path, ffmpeg_binary=get_ffmpeg_path())
-                    aligned = self.transcriber.align_words(wav_path)
+                    cand_text = sel.candidate.text if (sel and sel.candidate) else None
+                    aligned = self.transcriber.align_words(wav_path, text=cand_text)
                     if aligned:
-                        words = aligned
+                        words = [w for w in aligned if not is_audio_event_token(w.get("word", ""))]
                         timing_source = "aligned"
                 except Exception as align_err:
                     logger.debug("Transcriber alignment skipped/failed: %s", align_err)
 
-            # 2. Fallback: Heuristic timing distributed across duration
+            # 2. Try aligning from source transcript.json segment timestamps (keeps speech synced)
+            if not words and (work_dir / "transcript.json").is_file():
+                try:
+                    with open(work_dir / "transcript.json", encoding="utf-8") as tf:
+                        t_segments = json.load(tf)
+                    if isinstance(t_segments, list) and t_segments:
+                        cand_start = float(sel.candidate.start or 0.0)
+                        cand_end = float(sel.candidate.end or (cand_start + 45.0))
+                        dur = max(1.0, cand_end - cand_start)
+                        t_words: list[dict[str, Any]] = []
+                        for seg in t_segments:
+                            s_start = float(seg.get("start", 0.0))
+                            s_end = float(seg.get("end", s_start + float(seg.get("duration", 2.0))))
+                            if s_end <= cand_start or s_start >= cand_end:
+                                continue
+                            rel_start = max(0.0, s_start - cand_start)
+                            rel_end = min(dur, s_end - cand_start)
+                            seg_tokens = [
+                                t for t in seg.get("text", "").split() if not is_audio_event_token(t)
+                            ]
+                            if not seg_tokens or rel_end <= rel_start:
+                                continue
+                            step = (rel_end - rel_start) / len(seg_tokens)
+                            for i, t in enumerate(seg_tokens):
+                                t_words.append(
+                                    {
+                                        "word": t,
+                                        "start": round(rel_start + i * step, 3),
+                                        "end": round(rel_start + (i + 1) * step, 3),
+                                        "probability": 1.0,
+                                    }
+                                )
+                        if t_words:
+                            words = t_words
+                            timing_source = "transcript_segments"
+                            logger.info(
+                                "Job %s: Sourced %d synced subtitle words from transcript segments.",
+                                job.id,
+                                len(words),
+                            )
+                except Exception as seg_err:
+                    logger.debug("Transcript segment alignment skipped/failed: %s", seg_err)
+
+            # 3. Fallback: Heuristic timing distributed across duration
             if not words:
-                text_tokens = sel.candidate.text.split()
+                text_tokens = [t for t in sel.candidate.text.split() if not is_audio_event_token(t)]
                 dur = sel.candidate.duration or 45.0
                 step = dur / max(1, len(text_tokens))
                 words = [
@@ -593,6 +637,7 @@ class MediaMixin:
                     timed_words,
                     duration_sec=timeline_dur or float(sel.candidate.duration or 1.0),
                     style_preset=style_preset,
+                    font_size=getattr(getattr(self.config, "subtitles", None), "font_size", 46),
                     **(
                         {"top_percent": caption_top_percent(cam_top_ratio)}
                         if cam_top_ratio is not None

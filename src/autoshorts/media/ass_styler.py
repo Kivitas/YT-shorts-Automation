@@ -113,6 +113,22 @@ EMOJI_REGEX = re.compile(
     flags=re.UNICODE,
 )
 
+AUDIO_EVENT_PATTERN = re.compile(
+    r"^(\[|\(|\*).*(\]|\)|\*)$|"
+    r"[♪♫🎵🎶]|"
+    r"^\s*\[?(music|applause|laughter|laughing|cheering|cheers|screaming|screams|sigh|sighs|groan|groans|crying|cough|gasp|chuckle|snicker|silence|sound|bell|instrumental)\]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_audio_event_token(word: str) -> bool:
+    """Return True if word is a non-speech audio event tag (e.g. [music], (applause), ♪)."""
+    if not word:
+        return False
+    w = word.strip()
+    return bool(AUDIO_EVENT_PATTERN.search(w))
+
+
 
 def hex_to_ass_color(color_str: str) -> str:
     """Convert hex color (#RRGGBB, #AARRGGBB, #RGB) to ASS color format (&HAABBGGRR / &H00BBGGRR).
@@ -378,7 +394,7 @@ def chunk_words(
             w = item
         else:
             w = TimedWord.from_dict(item)
-        if w.word:
+        if w.word and not is_audio_event_token(w.word):
             normalized_words.append(w)
 
     if not normalized_words:
