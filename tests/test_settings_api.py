@@ -484,24 +484,44 @@ def test_api_youtube_oauth_trigger_and_status(settings_client: dict[str, Any]):
     assert resp_missing.status_code == 400
     assert "Client secret file not found" in resp_missing.json()["detail"]
 
-    # Create dummy client secret
+    # Create valid dummy client secret
     cs_file = data_dir / "client_secret.json"
     cs_file.write_text(
-        json.dumps({"installed": {"client_id": "id", "client_secret": "sec"}}),
+        json.dumps(
+            {
+                "installed": {
+                    "client_id": "id",
+                    "client_secret": "sec",
+                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                    "token_uri": "https://oauth2.googleapis.com/token",
+                    "redirect_uris": ["http://localhost"],
+                }
+            }
+        ),
         encoding="utf-8",
     )
 
-    with patch("autoshorts.dashboard.app.run_youtube_oauth_flow"):
-        resp_oauth = client.post("/api/settings/youtube-oauth")
-        assert resp_oauth.status_code == 200
-        data = resp_oauth.json()
-        assert data["success"] is True
-        assert data["status"] == "running"
+    resp_oauth = client.post("/api/settings/youtube-oauth")
+    assert resp_oauth.status_code == 200
+    data = resp_oauth.json()
+    assert data["success"] is True
+    assert data["status"] == "running"
+    assert data["authorization_url"].startswith("https://accounts.google.com/o/oauth2/auth")
 
     # Status check endpoint
     resp_status = client.get("/api/settings/youtube-oauth/status")
     assert resp_status.status_code == 200
-    assert resp_status.json()["client_secret_configured"] is True
+    st = resp_status.json()
+    assert st["client_secret_configured"] is True
+    assert st["oauth_state"]["status"] == "running"
+    assert st["oauth_state"]["auth_url"] == data["authorization_url"]
+
+    # Clean up the ephemeral OAuth listener socket opened by the test
+    from autoshorts.core import settings_manager as sm
+
+    if sm._ACTIVE_OAUTH_SERVER is not None:
+        sm._ACTIVE_OAUTH_SERVER.server_close()
+        sm._ACTIVE_OAUTH_SERVER = None
 
 
 def test_api_test_provider(settings_client: dict[str, Any]):

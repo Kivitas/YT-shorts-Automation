@@ -2311,38 +2311,81 @@ async function checkInitialYouTubeAuth() {
     const res = await fetch("/api/settings/youtube-oauth/status");
     let isAuthorized = false;
     let secretExists = false;
+    let hasRefresh = false;
+    let oauthState = {};
 
     if (res.ok) {
       const data = await res.json();
-      isAuthorized = Boolean(data.authorized || data.status === "authorized");
-      secretExists = Boolean(data.client_secret_exists || data.has_client_secret);
+      oauthState = data.oauth_state || {};
+      secretExists = Boolean(
+        data.client_secret_configured ?? data.client_secret_exists ?? data.has_client_secret
+      );
+      const tokenExists = Boolean(data.token_configured ?? data.authorized);
+      hasRefresh = Boolean(data.has_refresh_token);
+      isAuthorized = Boolean(
+        (data.authorized !== undefined ? data.authorized : tokenExists) &&
+          oauthState.status !== "error"
+      );
     } else {
       // Fallback: check /api/settings
       const setRes = await fetch("/api/settings");
       if (setRes.ok) {
         const s = await setRes.json();
-        isAuthorized = Boolean(s.youtube && s.youtube.oauth_authorized);
-        secretExists = Boolean(s.youtube && s.youtube.client_secret_exists);
+        const yt = s.youtube_oauth || s.youtube || {};
+        isAuthorized = Boolean(yt.authorized ?? yt.token_configured ?? yt.oauth_authorized);
+        secretExists = Boolean(yt.client_secret_configured ?? yt.client_secret_exists);
+        hasRefresh = Boolean(yt.has_refresh_token);
+        oauthState = yt.oauth_state || {};
       }
     }
 
     const badge = document.getElementById("yt-api-status-badge");
     const dot = document.getElementById("yt-api-status-dot");
     const label = document.getElementById("yt-api-status-label");
+    const banner = document.getElementById("yt-oauth-alert-banner");
+    const bannerTitle = document.getElementById("yt-oauth-alert-title");
+    const bannerDesc = document.getElementById("yt-oauth-alert-desc");
 
     if (isAuthorized) {
       if (dot) dot.className = "dot green";
       if (label) label.textContent = "YouTube API: Ready";
       if (badge) {
         badge.style.borderColor = "var(--accent-green)";
-        badge.title = "YouTube Data API v3 OAuth token authorized and ready for 100 free daily uploads";
+        badge.title = hasRefresh
+          ? "YouTube Data API v3 OAuth authorized (auto-refresh active)"
+          : "YouTube Data API v3 OAuth token authorized";
       }
+      if (banner) banner.style.display = "none";
     } else {
-      if (dot) dot.className = "dot yellow";
-      if (label) label.textContent = secretExists ? "YouTube API: Needs OAuth" : "YouTube API: Not Configured";
+      const isErr = oauthState.status === "error";
+      if (dot) dot.className = isErr ? "dot red" : "dot yellow";
+      if (label) {
+        label.textContent = !secretExists
+          ? "YouTube API: Not Configured"
+          : isErr
+          ? "YouTube API: Re-Auth Required"
+          : "YouTube API: Needs OAuth";
+      }
       if (badge) {
-        badge.style.borderColor = "var(--accent-yellow)";
-        badge.title = "Configure YouTube Data API v3 in Settings to unlock 100 free daily uploads";
+        badge.style.borderColor = isErr ? "var(--accent-red, #ef4444)" : "var(--accent-yellow)";
+        badge.title = oauthState.message || "Configure YouTube Data API v3 in Settings";
+      }
+      if (banner) {
+        if (secretExists) {
+          banner.style.display = "flex";
+          if (bannerTitle) {
+            bannerTitle.textContent = isErr
+              ? "YouTube OAuth Token Expired or Revoked"
+              : "YouTube OAuth Authorization Required";
+          }
+          if (bannerDesc) {
+            bannerDesc.textContent =
+              oauthState.message ||
+              "Uploads cannot proceed until you re-authorize your Google account.";
+          }
+        } else {
+          banner.style.display = "none";
+        }
       }
     }
 
@@ -2360,8 +2403,16 @@ async function checkInitialYouTubeAuth() {
     }
     if (tokenBadge) {
       if (isAuthorized) {
-        tokenBadge.textContent = "✓ token.json authorized";
+        tokenBadge.textContent = hasRefresh
+          ? "✓ Authorized (Refresh Active)"
+          : "✓ token.json authorized";
         tokenBadge.className = "badge status-COMPLETED";
+      } else if (oauthState.status === "running") {
+        tokenBadge.textContent = "⏳ Waiting for Sign-In...";
+        tokenBadge.className = "badge status-SCHEDULED";
+      } else if (oauthState.status === "error") {
+        tokenBadge.textContent = "❌ Expired / Revoked";
+        tokenBadge.className = "badge status-FAILED";
       } else {
         tokenBadge.textContent = "⚠️ OAuth unauthorized";
         tokenBadge.className = "badge status-SCHEDULED";
@@ -2779,24 +2830,40 @@ async function triggerYouTubeOAuth() {
   const feedback = document.getElementById("yt-oauth-feedback");
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "Authorizing...";
+    btn.textContent = "Starting OAuth...";
   }
-  if (feedback) feedback.textContent = "Initiating OAuth 2.0 flow...";
+  if (feedback) feedback.textContent = "Preparing Google OAuth 2.0 session...";
 
   try {
     const res = await fetch("/api/settings/youtube-oauth", { method: "POST" });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       if (feedback) feedback.textContent = "OAuth error: " + (err.detail || "Failed to start OAuth");
       return;
     }
 
     const data = await res.json();
-    if (data.authorization_url) {
-      window.open(data.authorization_url, "_blank");
+    const authUrl = data.authorization_url;
+    if (authUrl) {
+      window.open(authUrl, "_blank", "noopener");
+      if (feedback) {
+        feedback.textContent = "";
+        const msg = document.createElement("span");
+        msg.textContent = "Waiting for Google sign-in... ";
+        const link = document.createElement("a");
+        link.href = authUrl;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = "Click here to open Google Sign-In";
+        link.style.color = "var(--accent-blue, #60a5fa)";
+        link.style.textDecoration = "underline";
+        feedback.append(msg, link);
+      }
+    } else if (feedback) {
+      feedback.textContent = data.message || "Waiting for Google OAuth sign-in...";
     }
 
-    if (feedback) feedback.textContent = data.message || "Browser opened for Google OAuth sign-in. Waiting for token...";
+    checkInitialYouTubeAuth();
     startYouTubeOAuthPolling();
   } catch (err) {
     if (feedback) feedback.textContent = "Error: " + err;
@@ -2815,16 +2882,37 @@ function startYouTubeOAuthPolling() {
       const res = await fetch("/api/settings/youtube-oauth/status");
       if (!res.ok) return;
       const data = await res.json();
-      if (data.authorized || data.status === "authorized") {
+      const stateStatus = data.oauth_state && data.oauth_state.status;
+      const isDoneAuthorized =
+        stateStatus === "authorized" || (Boolean(data.authorized) && stateStatus !== "running");
+
+      if (isDoneAuthorized) {
         clearInterval(_oauthPollTimer);
         _oauthPollTimer = null;
         const feedback = document.getElementById("yt-oauth-feedback");
-        if (feedback) feedback.textContent = "✓ YouTube Account Authorized Successfully!";
+        if (feedback) {
+          feedback.textContent = "✓ YouTube Account Authorized Successfully!";
+          feedback.style.color = "var(--accent-green, #4ade80)";
+        }
         showToast("✓ YouTube Account Authorized!");
+        checkInitialYouTubeAuth();
+        if (typeof fetchSchedulerStatus === "function") fetchSchedulerStatus();
+        if (typeof fetchJobs === "function") fetchJobs();
+      } else if (stateStatus === "error") {
+        clearInterval(_oauthPollTimer);
+        _oauthPollTimer = null;
+        const feedback = document.getElementById("yt-oauth-feedback");
+        const errText =
+          (data.oauth_state && (data.oauth_state.error || data.oauth_state.message)) ||
+          "Authorization failed";
+        if (feedback) {
+          feedback.textContent = "❌ " + errText;
+          feedback.style.color = "var(--accent-red, #f87171)";
+        }
         checkInitialYouTubeAuth();
       }
     } catch (e) {}
-  }, 2000);
+  }, 1500);
 }
 
 // -----------------------------------------------------------------------------

@@ -3015,10 +3015,13 @@ def create_app(
         }
 
     @app.post("/api/settings/youtube-oauth")
-    async def start_youtube_oauth(background_tasks: BackgroundTasks) -> dict[str, Any]:
-        """Start interactive Google OAuth flow in the background."""
+    async def start_youtube_oauth() -> dict[str, Any]:
+        """Start interactive Google OAuth flow and return the consent URL for the browser."""
         from autoshorts.core.paths import get_data_dir
-        from autoshorts.core.settings_manager import ensure_client_secret_file
+        from autoshorts.core.settings_manager import (
+            ensure_client_secret_file,
+            start_youtube_oauth_session,
+        )
 
         c_path = get_data_dir() / "client_secret.json"
         t_path = get_data_dir() / "token.json"
@@ -3028,16 +3031,22 @@ def create_app(
                 detail="Client secret file not found. Upload client_secret.json first.",
             )
 
-        background_tasks.add_task(
-            run_youtube_oauth_flow,
+        def _recover_oauth_slots() -> None:
+            try:
+                recovered = state_mgr.recover_oauth_failed_slots() if hasattr(
+                    state_mgr, "recover_oauth_failed_slots"
+                ) else 0
+                if recovered:
+                    logger.info("Re-queued %d OAuth-failed scheduler slot(s) after auth.", recovered)
+            except Exception as rec_err:
+                logger.debug("Post-OAuth slot recovery skipped: %s", rec_err)
+
+        return await asyncio.to_thread(
+            start_youtube_oauth_session,
             client_secret_path=c_path,
             token_path=t_path,
+            on_authorized=_recover_oauth_slots,
         )
-        return {
-            "success": True,
-            "status": "running",
-            "message": "Google OAuth consent opened in browser.",
-        }
 
     @app.get("/api/settings/youtube-oauth/status")
     async def get_youtube_oauth_status_endpoint() -> dict[str, Any]:

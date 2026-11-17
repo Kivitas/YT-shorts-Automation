@@ -1072,3 +1072,41 @@ class StateManager:
                 raise StateError(f"Failed to retrieve topic history: {e}") from e
             finally:
                 conn.close()
+
+    def recover_oauth_failed_slots(self) -> int:
+        """Re-queue FAILED scheduler slots (and their jobs) whose failure was an OAuth token error."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT sq.id AS slot_id, sq.job_id AS job_id
+                    FROM scheduler_queue sq
+                    LEFT JOIN jobs j ON sq.job_id = j.id
+                    WHERE sq.status = 'FAILED'
+                      AND (
+                        j.error_message LIKE '%invalid_grant%'
+                        OR j.error_message LIKE '%OAuth%'
+                        OR j.error_message LIKE '%CredentialsError%'
+                      );
+                    """
+                ).fetchall()
+                if not rows:
+                    return 0
+                slot_ids = [int(r["slot_id"]) for r in rows]
+                job_ids = list({str(r["job_id"]) for r in rows if r["job_id"]})
+                with conn:
+                    conn.executemany(
+                        "UPDATE scheduler_queue SET status = 'SCHEDULED', attempts = 0 WHERE id = ?;",
+                        [(sid,) for sid in slot_ids],
+                    )
+                    if job_ids:
+                        conn.executemany(
+                            "UPDATE jobs SET status = 'SCHEDULED', error_message = NULL, updated_at = ? WHERE id = ?;",
+                            [(datetime.now(UTC).isoformat(), jid) for jid in job_ids],
+                        )
+                return len(slot_ids)
+            except Exception as e:
+                raise StateError(f"Failed to recover OAuth-failed slots: {e}") from e
+            finally:
+                conn.close()

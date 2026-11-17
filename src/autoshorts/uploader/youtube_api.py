@@ -323,6 +323,21 @@ class YouTubeApiUploader:
             except Exception as e:
                 report = classify_api_error("youtube_oauth", e)
                 logger.error(f"Failed to refresh OAuth token: {report.message} ({e})")
+                if report.status in ("revoked", "expired", "invalid_key"):
+                    try:
+                        from autoshorts.core.credential_guardian import (
+                            quarantine_revoked_oauth_token,
+                        )
+                        from autoshorts.core.settings_manager import update_youtube_oauth_state
+
+                        quarantine_revoked_oauth_token(self.token_path)
+                        update_youtube_oauth_state(
+                            "error",
+                            f"YouTube OAuth token {report.status}: re-authorization required.",
+                            str(e),
+                        )
+                    except Exception:
+                        pass
                 # Never fall through to the interactive browser OAuth flow here: an
                 # unattended pipeline would block on it. Surface a clear error instead.
                 raise CredentialsError(

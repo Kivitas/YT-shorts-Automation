@@ -23,7 +23,7 @@
       </div>
     </div>
     <div class="header-badges header-right">
-      <div class="badge yt-badge" id="yt-api-status-badge" title="YouTube Data API v3 Status">
+      <div class="badge yt-badge" id="yt-api-status-badge" title="YouTube Data API v3 Status — Click to configure" onclick="openSettingsModal('tab-yt-api')" style="cursor: pointer;">
         <span class="dot yellow" id="yt-api-status-dot"></span>
         <span id="yt-api-status-label">YouTube API: Checking...</span>
       </div>
@@ -48,6 +48,20 @@
   </header>
 
   <main class="container">
+    <div id="yt-oauth-alert-banner" style="display: none; margin-bottom: 16px; padding: 12px 16px; border-radius: 10px; background: rgba(234, 179, 8, 0.14); border: 1px solid rgba(234, 179, 8, 0.45); align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <span style="font-size: 18px;">⚠️</span>
+        <div>
+          <strong id="yt-oauth-alert-title" style="color: #fde047;">YouTube OAuth Authorization Required</strong>
+          <div id="yt-oauth-alert-desc" style="font-size: 13px; opacity: 0.9;">Uploads are paused until your Google account token is authorized.</div>
+        </div>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openSettingsModal('tab-yt-api'); triggerYouTubeOAuth();">
+          🔗 Authorize YouTube Now
+        </button>
+      </div>
+    </div>
     <!-- Top Row: Metrics & Scheduler Controls -->
     <section class="metrics-grid">
       <!-- Upload Bucket -->

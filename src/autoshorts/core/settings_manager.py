@@ -30,10 +30,12 @@ logger = logging.getLogger("autoshorts.settings_manager")
 # -----------------------------------------------------------------------------
 
 _OAUTH_LOCK = threading.Lock()
+_ACTIVE_OAUTH_SERVER: Any = None
 YOUTUBE_OAUTH_STATE: dict[str, Any] = {
     "status": "idle",
     "message": "",
     "error": None,
+    "auth_url": None,
 }
 
 
@@ -44,13 +46,17 @@ def get_youtube_oauth_state() -> dict[str, Any]:
 
 
 def update_youtube_oauth_state(
-    status: str, message: str = "", error: str | None = None
+    status: str,
+    message: str = "",
+    error: str | None = None,
+    auth_url: str | None = None,
 ) -> dict[str, Any]:
     """Update YOUTUBE_OAUTH_STATE in a thread-safe manner."""
     with _OAUTH_LOCK:
         YOUTUBE_OAUTH_STATE["status"] = status
         YOUTUBE_OAUTH_STATE["message"] = message
         YOUTUBE_OAUTH_STATE["error"] = error
+        YOUTUBE_OAUTH_STATE["auth_url"] = auth_url
         return dict(YOUTUBE_OAUTH_STATE)
 
 
@@ -275,20 +281,39 @@ def get_youtube_oauth_status(config: Settings | None = None) -> dict[str, Any]:
             client_secret_configured = False
 
     token_configured = False
+    has_refresh_token = False
+    token_expiry: str | None = None
     if token_path.is_file() and token_path.stat().st_size > 0:
         try:
             t_data = json.loads(token_path.read_text(encoding="utf-8"))
             if isinstance(t_data, dict) and (t_data.get("token") or t_data.get("refresh_token")):
                 token_configured = True
+                has_refresh_token = bool(t_data.get("refresh_token"))
+                token_expiry = t_data.get("expiry")
         except Exception:
             token_configured = False
 
+    oauth_state = get_youtube_oauth_state()
+    state_status = str(oauth_state.get("status") or "idle")
+    authorized = bool(token_configured and state_status != "error")
+    if state_status in ("running", "error"):
+        effective_status = state_status
+    elif authorized:
+        effective_status = "authorized"
+    else:
+        effective_status = "unauthorized"
+
     return {
         "client_secret_configured": client_secret_configured,
+        "client_secret_exists": client_secret_configured,
         "client_secret_path": str(client_secret_path),
         "token_configured": token_configured,
+        "has_refresh_token": has_refresh_token,
+        "token_expiry": token_expiry,
         "token_path": str(token_path),
-        "oauth_state": get_youtube_oauth_state(),
+        "authorized": authorized,
+        "status": effective_status,
+        "oauth_state": oauth_state,
     }
 
 
@@ -394,6 +419,164 @@ def ensure_client_secret_file(client_secret_path: Path | str) -> bool:
     return True
 
 
+_YOUTUBE_OAUTH_SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
+]
+
+
+def start_youtube_oauth_session(
+    client_secret_path: Path | str,
+    token_path: Path | str,
+    scopes: list[str] | None = None,
+    on_authorized: Any = None,
+    timeout_sec: float = 300.0,
+) -> dict[str, Any]:
+    """Start a non-blocking YouTube OAuth 2.0 session and return the Google consent URL immediately.
+
+    A background daemon thread listens on an ephemeral localhost port for the OAuth callback,
+    exchanges the code for a refreshable token, saves token.json atomically, and updates
+    YOUTUBE_OAUTH_STATE.
+    """
+    global _ACTIVE_OAUTH_SERVER
+    import time
+    from urllib.parse import parse_qs
+    from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+    c_path = Path(client_secret_path).resolve()
+    t_path = Path(token_path).resolve()
+    eff_scopes = scopes or list(_YOUTUBE_OAUTH_SCOPES)
+
+    if not ensure_client_secret_file(c_path):
+        err_msg = f"Client secret file not found: {c_path}"
+        update_youtube_oauth_state("error", err_msg, err_msg)
+        raise FileNotFoundError(err_msg)
+
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    with _OAUTH_LOCK:
+        if _ACTIVE_OAUTH_SERVER is not None:
+            try:
+                _ACTIVE_OAUTH_SERVER.server_close()
+            except Exception:
+                pass
+            _ACTIVE_OAUTH_SERVER = None
+
+    flow = InstalledAppFlow.from_client_secrets_file(str(c_path), scopes=eff_scopes)
+    result: dict[str, Any] = {"done": False, "code": None, "error": None}
+
+    class _QuietHandler(WSGIRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            pass
+
+    def _wsgi_app(environ: dict[str, Any], start_response: Any) -> list[bytes]:
+        path_info = environ.get("PATH_INFO", "/")
+        if path_info == "/favicon.ico":
+            start_response("204 No Content", [])
+            return [b""]
+
+        qs = parse_qs(environ.get("QUERY_STRING", ""))
+        if "error" in qs:
+            result["error"] = qs["error"][0]
+            result["done"] = True
+            start_response("400 Bad Request", [("Content-Type", "text/html; charset=utf-8")])
+            return [
+                b"<html><body style='font-family:sans-serif;text-align:center;padding:60px;background:#0f172a;color:#f8fafc;'>"
+                b"<h2 style='color:#f87171;'>Authorization Failed</h2>"
+                b"<p>You can close this tab and return to AutoShorts.</p></body></html>"
+            ]
+
+        if "code" in qs:
+            result["code"] = qs["code"][0]
+            result["done"] = True
+            start_response("200 OK", [("Content-Type", "text/html; charset=utf-8")])
+            return [
+                b"<html><body style='font-family:sans-serif;text-align:center;padding:60px;background:#0f172a;color:#f8fafc;'>"
+                b"<h2 style='color:#4ade80;'>&#10004; YouTube Authorized!</h2>"
+                b"<p>AutoShorts received your token. You can close this tab now.</p>"
+                b"<script>setTimeout(()=>window.close(), 1500);</script></body></html>"
+            ]
+
+        start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8")])
+        return [b"Waiting for Google OAuth callback..."]
+
+    server = make_server("127.0.0.1", 0, _wsgi_app, handler_class=_QuietHandler)
+    server.timeout = 1.0
+    port = server.server_address[1]
+    flow.redirect_uri = f"http://localhost:{port}/"
+    auth_url, _state = flow.authorization_url(access_type="offline", prompt="consent")
+
+    with _OAUTH_LOCK:
+        _ACTIVE_OAUTH_SERVER = server
+
+    update_youtube_oauth_state(
+        "running",
+        "Google OAuth consent ready. Complete sign-in in the opened browser tab.",
+        None,
+        auth_url=auth_url,
+    )
+
+    def _listen() -> None:
+        global _ACTIVE_OAUTH_SERVER
+        deadline = time.monotonic() + timeout_sec
+        try:
+            while not result["done"] and time.monotonic() < deadline:
+                with _OAUTH_LOCK:
+                    if _ACTIVE_OAUTH_SERVER is not server:
+                        return
+                server.handle_request()
+
+            if result["error"]:
+                err_msg = f"Google OAuth denied: {result['error']}"
+                update_youtube_oauth_state("error", err_msg, err_msg)
+                return
+
+            if not result["code"]:
+                err_msg = "OAuth authorization timed out waiting for Google sign-in."
+                update_youtube_oauth_state("error", err_msg, err_msg)
+                return
+
+            flow.fetch_token(code=result["code"])
+            creds = flow.credentials
+            t_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(t_path, creds.to_json())
+            update_youtube_oauth_state(
+                "authorized",
+                "Successfully authorized YouTube Data API v3.",
+                None,
+                auth_url=None,
+            )
+            if callable(on_authorized):
+                try:
+                    on_authorized()
+                except Exception as cb_err:
+                    logger.warning("Post-OAuth callback error: %s", cb_err)
+        except Exception as exc:
+            err_msg = str(exc)
+            logger.error("OAuth flow failed: %s", err_msg)
+            update_youtube_oauth_state("error", f"OAuth flow failed: {err_msg}", err_msg)
+        finally:
+            try:
+                server.server_close()
+            except Exception:
+                pass
+            with _OAUTH_LOCK:
+                if _ACTIVE_OAUTH_SERVER is server:
+                    _ACTIVE_OAUTH_SERVER = None
+
+    threading.Thread(target=_listen, daemon=True, name="yt-oauth-callback").start()
+    return {
+        "success": True,
+        "status": "running",
+        "authorization_url": auth_url,
+        "redirect_uri": flow.redirect_uri,
+        "message": "Google OAuth consent opened in browser. Complete sign-in to finish.",
+    }
+
+
 def run_youtube_oauth_flow(
     client_secret_path: Path | str,
     token_path: Path | str,
@@ -404,13 +587,7 @@ def run_youtube_oauth_flow(
     t_path = Path(token_path).resolve()
 
     if scopes is None:
-        scopes = [
-            "https://www.googleapis.com/auth/youtube.upload",
-            "https://www.googleapis.com/auth/youtube.readonly",
-            "https://www.googleapis.com/auth/youtube",
-            "https://www.googleapis.com/auth/youtube.force-ssl",
-            "https://www.googleapis.com/auth/yt-analytics.readonly",
-        ]
+        scopes = list(_YOUTUBE_OAUTH_SCOPES)
 
     if not ensure_client_secret_file(c_path):
         err_msg = f"Client secret file not found: {c_path}"
@@ -1104,6 +1281,7 @@ __all__ = [
     "save_channel_profile",
     "save_studio_profile",
     "save_youtube_client_secret",
+    "start_youtube_oauth_session",
     "update_env_file",
     "update_youtube_oauth_state",
 ]
