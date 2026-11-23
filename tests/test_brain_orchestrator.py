@@ -514,3 +514,54 @@ def test_info_researcher_consumes_real_strategy_brief(monkeypatch: pytest.Monkey
     assert "Open on the sharpest claim, then cut to the proof." in intel.key_insights
     assert any("123.45" in insight for insight in intel.key_insights)
     assert intel.topic == "ai_tech"
+
+
+@pytest.mark.asyncio
+async def test_hook_critic_mode_a_argmax_candidate_selection_and_idempotent_patch() -> None:
+    """Mode A selects the highest-scoring candidate transcript when candidate 0 is weak."""
+    critic = HookCriticAgent()
+    candidates = [
+        "so basically we were walking down the street and then",
+        "Why do 99% of engineers miss this one hidden secret? It changes everything.",
+        "and another incomplete sentence that ends with because",
+    ]
+    windows = [(0.0, 62.0), (65.0, 105.0), (110.0, 175.0)]
+
+    review = await critic.evaluate_mode_a(
+        transcript_slice=candidates[0],
+        start_sec=windows[0][0],
+        end_sec=windows[0][1],
+        candidate_index=0,
+        candidate_count=len(candidates),
+        candidate_transcripts=candidates,
+        candidate_windows=windows,
+    )
+    assert review.candidate_index == 1
+
+    # Verify _fast_patch_hook never double-prefixes 'Stop scrolling:'
+    once = critic._fast_patch_hook("Index funds are generally considered safe for beginners.")
+    twice = critic._fast_patch_hook(once)
+    assert twice.lower().count("stop scrolling") == 1
+
+
+@pytest.mark.asyncio
+async def test_viral_seo_word_boundary_clamping_and_pascal_hashtags() -> None:
+    """ViralSeoAgent clamps long titles on word boundaries while keeping #Shorts and PascalCase tags."""
+    agent = ViralSeoAgent()
+    long_hook = (
+        "Why 99% of software engineers completely misunderstand asynchronous memory allocation "
+        "in modern distributed systems architecture"
+    )
+    seo = await agent.generate_seo(
+        hook=long_hook,
+        topic="ai_tech",
+        niche="ai_tech",
+        key_insights=["Zero-copy buffers eliminate serialization bottlenecks"],
+    )
+
+    assert all(len(t) <= 95 for t in seo.titles)
+    assert all(t.endswith("#Shorts") for t in seo.titles)
+    assert "#AITech" in seo.description_hashtags
+    assert 3 <= len(seo.description_hashtags) <= 5
+    assert len({t.lower() for t in seo.description_hashtags}) == len(seo.description_hashtags)
+    assert len(seo.search_tags) <= 10

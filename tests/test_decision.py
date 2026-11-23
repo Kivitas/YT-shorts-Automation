@@ -841,3 +841,43 @@ def test_parallel_agents_bundled_into_single_llm_request():
     assert results_by_job["job_gamma"].background_style == "subway"
     assert results_by_job["job_gamma"].hook_text == "Gamma Crazy Clutch?"
     assert results_by_job["job_gamma"].title == "Gamma Clutch Moment #Shorts"
+
+
+def test_laya_router_contrarian_scoring_and_idempotent_patch():
+    """Verify LayaRouter rewards contrarian phrases and avoids double-patching 'Stop scrolling:'."""
+    from autoshorts.decider.laya_router import LayaRouter
+
+    router = LayaRouter()
+    contrarian = router.score_hook(
+        "Most people think cardio burns fat, but you are doing it wrong!"
+    )
+    plain = router.score_hook("Cardio is an exercise that people do at the gym regularly.")
+    assert contrarian.score > plain.score
+    assert "curiosity_keywords" in contrarian.breakdown
+
+    already_patched = "Stop scrolling: The #1 hidden reason your code is slow!"
+    repatched = router.patch_hook(already_patched)
+    assert repatched.lower().count("stop scrolling") == 1
+
+
+def test_fallback_hook_and_title_strip_filler_and_select_high_signal_sentence():
+    """Verify fallback hook and title strip leading conversational filler and select strong sentences."""
+    decider = SemIfDecider(provider=None)
+    transcript = (
+        "Hey guys welcome back to my channel. "
+        "The shocking truth is 99% of startups fail because of this one mistake!"
+    )
+    hook = decider.generate_hook(transcript)
+    title = decider.generate_title(transcript)
+
+    assert not hook.lower().startswith("hey guys")
+    assert "shocking" in hook.lower() or "99%" in hook.lower()
+    assert not title.lower().startswith("hey guys")
+    assert title.endswith("#Shorts")
+
+
+def test_heuristic_penalizes_dangling_boundary_and_rewards_statistics():
+    """Verify evaluate_heuristic rewards statistical specificity and penalizes dangling cutoffs."""
+    complete_stat = "Nobody tells you that 95% of traders lose $10000 in 30 days."
+    dangling_cut = "We were looking at the general schedule for the meeting and"
+    assert evaluate_heuristic(complete_stat, 30.0) > evaluate_heuristic(dangling_cut, 30.0) + 0.15

@@ -91,16 +91,42 @@ def generate_title_variants(
     speaker_suffix = f" | {clean_channel}" if clean_channel else ""
 
     # 1. Curiosity Gap
+    interrogative_prefixes = (
+        "why ",
+        "how ",
+        "what ",
+        "when ",
+        "where ",
+        "who ",
+        "which ",
+        "is ",
+        "are ",
+        "do ",
+        "does ",
+        "did ",
+        "can ",
+        "could ",
+        "will ",
+        "would ",
+        "should ",
+    )
     if "?" in base_topic:
         curiosity_core = f"{base_topic}{speaker_suffix}"
+    elif base_topic.lower().startswith(interrogative_prefixes):
+        curiosity_core = f"{base_topic.rstrip('.!')}?{speaker_suffix}"
     else:
-        curiosity_core = f"Why {base_topic}?{speaker_suffix}"
+        curiosity_core = f"Why {base_topic.rstrip('.!')}?{speaker_suffix}"
 
     # 2. Contrarian / Truth
-    if clean_channel:
-        contrarian_core = f"The Truth About {clean_title or base_topic} ({clean_channel})"
+    contrarian_subject = clean_title or base_topic
+    if contrarian_subject.lower().startswith("the truth about "):
+        contrarian_base = contrarian_subject
     else:
-        contrarian_core = f"The Truth About {clean_title or base_topic}"
+        contrarian_base = f"The Truth About {contrarian_subject}"
+    if clean_channel:
+        contrarian_core = f"{contrarian_base} ({clean_channel})"
+    else:
+        contrarian_core = contrarian_base
 
     # 3. Direct Viral Hook
     punchy_core = f"{speaker_prefix}{base_topic}"

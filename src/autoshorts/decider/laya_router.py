@@ -9,11 +9,8 @@ Provides:
 - Fast hook sentence patching to elevate borderline hooks into approved viral status.
 - Zero-dependency pure Python execution with optional ModernBERT / transformer bridge.
 
-Production status: the 80.0 / 70.0 thresholds here are NOT part of the clip-selection or hook
-generation path (``decision/orchestrator.py`` does not call ``LayaRouter``). Only
-``decider/performance_prior.py`` instantiates it, to score historical hooks and report
-*advisory* thresholds; those recommendations are recorded in the job diagnostics and never
-enforced. Changing a threshold here therefore does not change which clips are selected.
+Production status: Wired into ``decision/orchestrator.py`` for heuristic candidate scoring,
+fallback hook selection/patching, and ``decider/performance_prior.py`` for historical analytics.
 """
 
 from __future__ import annotations
@@ -135,13 +132,24 @@ class LayaRouter:
                 reasons.append(f"Weak opening phrase: '{weak}'")
                 break
 
-        # 2. Curiosity trigger keywords (from semif_engine)
+        # 2. Curiosity trigger keywords (from semif_engine) + multi-word contrarian/open-loop triggers
         curiosity_matches = [w for w in words if w in HOOK_KEYWORDS]
-        if curiosity_matches:
-            pts = min(20.0, len(curiosity_matches) * 10.0)
+        contrarian_phrases = (
+            "nobody tells you",
+            "most people",
+            "real reason",
+            "doing it wrong",
+            "what if",
+            "truth about",
+            "before you scroll",
+            "wait until",
+        )
+        matched_phrases = [p for p in contrarian_phrases if p in lower_raw]
+        if curiosity_matches or matched_phrases:
+            pts = min(20.0, len(curiosity_matches) * 10.0 + len(matched_phrases) * 10.0)
             score += pts
             breakdown["curiosity_keywords"] = pts
-            reasons.append(f"Curiosity keywords: {curiosity_matches}")
+            reasons.append(f"Curiosity signals: {curiosity_matches + matched_phrases}")
         else:
             score -= 10.0
             breakdown["no_curiosity"] = -10.0
@@ -235,7 +243,11 @@ class LayaRouter:
         for weak in WEAK_OPENINGS:
             if lower.startswith(weak):
                 patched = patched[len(weak) :].lstrip(" :,.-")
+                lower = patched.lower()
                 break
+
+        # Guard against double-patching if already prefixed with a pattern interrupt
+        already_prefixed = lower.startswith(("stop scrolling", "wait:", "warning:"))
 
         # Check curiosity keywords
         words = re.findall(r"\b\w+\b", patched.lower())
@@ -243,18 +255,21 @@ class LayaRouter:
         has_number = bool(re.search(r"\d+", patched))
 
         # Inject high-retention Pattern Interrupt (curiosity gap, counter-intuitive truth, high-stakes framing)
-        if not has_curiosity:
-            if not has_number:
-                patched = f"Stop scrolling: The #1 counter-intuitive truth about {patched[:1].lower() + patched[1:]}"
-            else:
-                patched = f"Stop scrolling: What nobody tells you about {patched[:1].lower() + patched[1:]}"
-        elif not has_number and len(words) < 12:
-            # Pattern interrupt with numerical curiosity anchor
-            patched = f"Stop scrolling: The #1 hidden reason {patched[:1].lower() + patched[1:]}"
+        if not already_prefixed:
+            if not has_curiosity:
+                if not has_number:
+                    patched = f"Stop scrolling: The #1 counter-intuitive truth about {patched[:1].lower() + patched[1:]}"
+                else:
+                    patched = f"Stop scrolling: What nobody tells you about {patched[:1].lower() + patched[1:]}"
+            elif not has_number and len(words) < 12:
+                # Pattern interrupt with numerical curiosity anchor
+                patched = (
+                    f"Stop scrolling: The #1 hidden reason {patched[:1].lower() + patched[1:]}"
+                )
 
         # Ensure terminal punctuation punch
-        if not raw.endswith(("!", "?")):
-            patched = f"{patched}!"
+        if not patched.endswith(("!", "?")):
+            patched = f"{patched.rstrip('.')}!"
 
         return patched
 

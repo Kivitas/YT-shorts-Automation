@@ -46,11 +46,37 @@ logger = logging.getLogger("autoshorts.decision.orchestrator")
 
 
 def _heuristic_window_score(text: str, duration: float) -> float:
-    """Rule-based window score with the hook-first bonus for windows that open with a hook."""
+    """Rule-based window score combining SemIf heuristic, semantic hook detection, and LayaRouter."""
     score = evaluate_heuristic(text, duration)
-    if classify_semantic_hook(text)["is_hook"]:
+    hook_info = classify_semantic_hook(text)
+    if hook_info["is_hook"]:
         score = min(1.0, score + HOOK_FIRST_SCORE_BONUS)
+
+    from autoshorts.decider.laya_router import LayaRouter
+
+    first_sentence = re.split(r"(?<=[.?!])\s+", text.strip())[0] if text.strip() else ""
+    if first_sentence:
+        laya_res = LayaRouter().score_hook(first_sentence)
+        # Blend 12% of normalized System 1 LayaRouter hook score into heuristic window score
+        laya_unit = max(0.0, min(1.0, laya_res.score / 100.0))
+        score = min(0.98, round(0.88 * score + 0.12 * laya_unit, 4))
     return score
+
+
+_LEADING_FILLER_RE = re.compile(
+    r"^(?:so\s+basically|in\s+this\s+video|today\s+we(?:\s+are|\s+will)?|hello\s+guys|"
+    r"hey\s+guys|welcome\s+back(?:\s+to\s+[\w\s]+)?|let\s+me\s+tell\s+you|"
+    r"what\s+is\s+up|and\s+so|well\s+basically|okay\s+so|alright\s+so)[,:\s-]*",
+    re.IGNORECASE,
+)
+
+
+def _strip_leading_filler(text: str) -> str:
+    """Strip common low-retention conversational filler from the start of a sentence."""
+    cleaned = _LEADING_FILLER_RE.sub("", (text or "").strip()).strip()
+    if cleaned:
+        return cleaned[0].upper() + cleaned[1:]
+    return (text or "").strip()
 
 
 def _heuristic_background_style(text: str) -> str:
@@ -94,15 +120,27 @@ def _strip_audio_events_from_text(text: str) -> str:
 
 
 def _format_hook_fallback(transcript_text: str) -> str:
-    """Rule-based fallback hook question or first sentence (max 8 words)."""
+    """Rule-based fallback hook question or highest-scoring sentence via LayaRouter."""
     clean_text = _strip_audio_events_from_text(transcript_text)
-    sentences = re.split(r"(?<=[.?!])\s+", clean_text.strip())
-    for s in sentences:
-        s_clean = s.strip()
+    sentences = [
+        _strip_leading_filler(s.strip())
+        for s in re.split(r"(?<=[.?!])\s+", clean_text.strip())
+        if s.strip()
+    ]
+    for s_clean in sentences:
         if "?" in s_clean and len(s_clean) > 3:
-            return s_clean
-    if sentences and sentences[0].strip():
-        words = sentences[0].split()
+            words = s_clean.split()
+            return s_clean if len(words) <= 12 else " ".join(words[:12]) + "?"
+
+    if sentences:
+        from autoshorts.decider.laya_router import LayaRouter
+
+        router = LayaRouter()
+        best_sentence = max(
+            sentences[:4],
+            key=lambda s: router.score_hook(" ".join(s.split()[:10])).score,
+        )
+        words = best_sentence.split()
         return " ".join(words[:8])
     return "Watch Until The End!"
 
@@ -117,11 +155,21 @@ def _clean_hook_text(raw_hook: Any, fallback_text: str) -> str:
 
 def _format_title_fallback(transcript_text: str) -> str:
     """Rule-based fallback title under 60 chars ending with #Shorts."""
-    clean_text = _strip_audio_events_from_text(transcript_text)
-    words = clean_text.strip().split()
+    clean_text = _strip_leading_filler(_strip_audio_events_from_text(transcript_text))
+    sentences = [s.strip() for s in re.split(r"(?<=[.?!])\s+", clean_text) if s.strip()]
+    source_sentence = sentences[0] if sentences else clean_text
+    if len(sentences) > 1:
+        from autoshorts.decider.laya_router import LayaRouter
+
+        router = LayaRouter()
+        source_sentence = max(
+            sentences[:3],
+            key=lambda s: router.score_hook(" ".join(s.split()[:8])).score,
+        )
+    words = source_sentence.strip().split()
     first_chunk = " ".join(words[:6])
     clean_chunk = re.sub(r"[^\w\s]", "", first_chunk).title() or "Viral Moment"
-    return f"{clean_chunk[:45]} #Shorts"
+    return f"{clean_chunk[:45].strip()} #Shorts"
 
 
 def _clean_short_title(raw_title: Any, fallback_text: str) -> str:
@@ -1324,10 +1372,7 @@ class SemIfDecider(Decider):
                 logger.warning("Generative title failed: %s", e)
 
         # Rule-based fallback title
-        words = transcript_text.strip().split()
-        first_chunk = " ".join(words[:6])
-        clean_chunk = re.sub(r"[^\w\s]", "", first_chunk).title()
-        return f"{clean_chunk[:45]} #Shorts"
+        return _format_title_fallback(transcript_text)
 
     def generate_title_variants(
         self,
@@ -1336,9 +1381,10 @@ class SemIfDecider(Decider):
         chapter_title: str | None = None,
     ) -> list[str]:
         """Generate 3 distinct viral title angles: Curiosity, Contrarian, and Direct Punch."""
+        cleaned_transcript = _strip_leading_filler(_strip_audio_events_from_text(transcript_text))
         words = [
             re.sub(r"[^\w]", "", w)
-            for w in transcript_text.strip().split()
+            for w in cleaned_transcript.strip().split()
             if re.sub(r"[^\w]", "", w)
         ]
         topic = (
@@ -1347,9 +1393,18 @@ class SemIfDecider(Decider):
             else (" ".join(words[:4]).title() if words else "This Secret")
         )
         topic_short = topic[:24].strip()
+        topic_lower = topic_short.lower()
 
-        curiosity = f"Why Does {topic_short} Matter? #Shorts"
-        contrarian = f"The Truth About {topic_short} #Shorts"
+        if topic_lower.startswith(("why ", "how ", "what ", "when ", "where ", "who ")):
+            curiosity = f"{topic_short.rstrip('?')}? #Shorts"
+        else:
+            curiosity = f"Why Does {topic_short} Matter? #Shorts"
+
+        if topic_lower.startswith("the truth about"):
+            contrarian = f"{topic_short} Explained #Shorts"
+        else:
+            contrarian = f"The Truth About {topic_short} #Shorts"
+
         direct_punch = (
             base_title.strip()
             if base_title and base_title.strip()
@@ -1382,16 +1437,11 @@ class SemIfDecider(Decider):
         else:
             logger.info("Hook fallback: no LLM provider, using excerpt text as hook")
 
-        # Fallback hook: first sentence or question
-        sentences = re.split(r"(?<=[.?!])\s+", transcript_text.strip())
-        for s in sentences:
-            if "?" in s:
-                return s.strip()
-        if sentences:
-            words = sentences[0].split()
-            return " ".join(words[:8])
-        logger.warning("Hook fallback: empty excerpt, using default hook text")
-        return "Watch Until The End!"
+        # Fallback hook via LayaRouter-ranked sentence selection
+        if not transcript_text or not transcript_text.strip():
+            logger.warning("Hook fallback: empty excerpt, using default hook text")
+            return "Watch Until The End!"
+        return _format_hook_fallback(transcript_text)
 
     def generate_description_hook(self, transcript_text: str) -> str:
         """Generate a 2-sentence curiosity-inducing summary."""

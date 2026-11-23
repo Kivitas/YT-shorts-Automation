@@ -157,9 +157,64 @@ def evaluate_heuristic(text: str, duration_sec: float | None = None) -> float:
     keyword_matches = len(lower_words & HOOK_KEYWORDS)
     keyword_score = min(1.0, keyword_matches * 0.35)
 
+    # 5. Numerical / statistical specificity & contrarian / open-loop phrases
+    has_numeric_data = bool(
+        re.search(
+            r"\b\d+(?:\.\d+)?%|\$\d+|\b\d+x\b|\b\d+\s*(?:million|billion|years|days|hours|minutes|seconds)\b",
+            cleaned.lower(),
+        )
+    )
+    has_contrarian_or_loop = bool(
+        re.search(
+            r"\b(?:nobody tells you|most people|real reason|what happens next|here(?:'s| is) why|the truth about|doing it wrong)\b",
+            cleaned.lower(),
+        )
+    )
+    specificity_bonus = (0.08 if has_numeric_data else 0.0) + (
+        0.07 if has_contrarian_or_loop else 0.0
+    )
+
+    # 6. Dangling trailing boundary penalty (abrupt mid-sentence cutoff)
+    last_token = re.sub(r"[^a-z]", "", words[-1].lower()) if words else ""
+    dangling_tokens = {
+        "and",
+        "but",
+        "or",
+        "so",
+        "because",
+        "although",
+        "while",
+        "if",
+        "when",
+        "that",
+        "which",
+        "to",
+        "for",
+        "with",
+        "from",
+        "into",
+        "about",
+        "of",
+        "in",
+        "on",
+        "at",
+        "by",
+    }
+    ends_cleanly = cleaned[-1] in {".", "!", "?"}
+    boundary_penalty = 0.0
+    if last_token in dangling_tokens and not ends_cleanly:
+        boundary_penalty = 0.12
+    elif not ends_cleanly and word_count > 5:
+        boundary_penalty = 0.05
+
     # Composite weighted score
     composite = (
-        0.30 * wpm_score + 0.40 * keyword_score + 0.15 * question_score + 0.15 * exclamation_score
+        0.30 * wpm_score
+        + 0.40 * keyword_score
+        + 0.15 * question_score
+        + 0.15 * exclamation_score
+        + specificity_bonus
+        - boundary_penalty
     )
 
     # Clamp to [0.05, 0.98] to maintain smooth probabilistic representation

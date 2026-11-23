@@ -202,3 +202,20 @@ def test_viral_hashtags_are_unique_capped_and_lead_with_shorts():
     lowered = [t.lower() for t in tags]
     assert len(lowered) == len(set(lowered))
     assert "#Viral" in tags and "#FYP" in tags
+
+
+def test_metadata_builder_title_variants_no_duplicate_prefixes():
+    """Verify generate_title_variants avoids 'Why Why ...' or 'The Truth About The Truth About ...'."""
+    from autoshorts.uploader.metadata_builder import generate_title_variants
+
+    variants = generate_title_variants(
+        hook="How Sleep Deprivation Destroys Focus",
+        channel="Dr. Huberman",
+        title="The Truth About Deep Sleep",
+    )
+    by_style = {v["style"]: v["title"] for v in variants}
+
+    assert not by_style["curiosity"].lower().startswith("why how ")
+    assert by_style["curiosity"].lower().startswith("how sleep deprivation destroys focus?")
+    assert by_style["contrarian"].lower().count("the truth about") == 1
+    assert all(v["title"].endswith("#Shorts") and len(v["title"]) < 100 for v in variants)

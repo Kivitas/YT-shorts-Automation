@@ -308,6 +308,8 @@ class MasterBrainOrchestrator:
             end_sec=end_sec,
             candidate_index=current_candidate_idx,
             candidate_count=len(windows),
+            candidate_transcripts=transcripts,
+            candidate_windows=windows,
         )
 
         if review.candidate_index != current_candidate_idx and review.candidate_index < len(

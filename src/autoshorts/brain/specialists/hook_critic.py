@@ -137,6 +137,8 @@ class HookCriticAgent:
         end_sec: float = 45.0,
         candidate_index: int = 0,
         candidate_count: int = 1,
+        candidate_transcripts: list[str] | None = None,
+        candidate_windows: list[tuple[float, float]] | None = None,
     ) -> ViralReview:
         """Evaluate candidate window slice for Mode A repurposing without altering words."""
         clean_transcript = (transcript_slice or "").strip()
@@ -160,14 +162,36 @@ class HookCriticAgent:
                 suggested_shift_seconds=0.0,
             )
 
-        # If narrative cut is suboptimal, recommend window shift or candidate switch
-        suggested_shift = 5.0
+        # If narrative cut is suboptimal, evaluate alternative candidates or compute smart boundary shift
+        suggested_shift = self._suggest_window_shift(clean_transcript, duration)
         new_candidate = candidate_index
         if candidate_count > 1 and score < 60.0:
-            new_candidate = (candidate_index + 1) % candidate_count
+            if candidate_transcripts and len(candidate_transcripts) > 1:
+                best_idx = candidate_index
+                best_cand_score = score
+                for idx, cand_text in enumerate(candidate_transcripts):
+                    cand_dur = (
+                        (candidate_windows[idx][1] - candidate_windows[idx][0])
+                        if candidate_windows and idx < len(candidate_windows)
+                        else duration
+                    )
+                    s_idx = self._compute_mode_a_score((cand_text or "").strip(), cand_dur)
+                    if s_idx > best_cand_score:
+                        best_cand_score = s_idx
+                        best_idx = idx
+                new_candidate = (
+                    best_idx
+                    if best_idx != candidate_index
+                    else (candidate_index + 1) % candidate_count
+                )
+            else:
+                new_candidate = (candidate_index + 1) % candidate_count
             critique = f"Low narrative completeness ({score:.1f}). Switched to candidate #{new_candidate + 1}."
         else:
-            critique = f"Suboptimal opening/boundary ({score:.1f}). Recommended +5.0s window boundary shift."
+            critique = (
+                f"Suboptimal opening/boundary ({score:.1f}). "
+                f"Recommended {suggested_shift:+.1f}s window boundary shift."
+            )
 
         return ViralReview(
             hook_text=first_sentence,
@@ -178,6 +202,15 @@ class HookCriticAgent:
             candidate_index=new_candidate,
             suggested_shift_seconds=suggested_shift,
         )
+
+    def _suggest_window_shift(self, transcript: str, duration: float) -> float:
+        """Compute an intelligent window shift in seconds based on opening filler vs trailing cutoff."""
+        lower = transcript.lower().strip()
+        if any(lower.startswith(w) for w in PASSIVE_WEAK_PHRASES):
+            return 3.5
+        if duration > 59.5:
+            return min(5.0, round(duration - 55.0, 1))
+        return 5.0
 
     def _compute_mode_b_score(self, text: str) -> float:
         """Deterministic sub-40ms heuristic hook scoring."""
@@ -197,6 +230,13 @@ class HookCriticAgent:
         words = set(re.findall(r"[a-z]+", lower))
         triggers_found = words.intersection(HIGH_VIRAL_TRIGGERS)
         score += min(25.0, len(triggers_found) * 8.0)
+
+        # Reward numerical / statistical anchors (percentages, currency, multipliers, digits)
+        if re.search(
+            r"\b\d+(?:\.\d+)?%|\$\d+|\b\d+x\b|\b(?:99|100|10|3|5|7|1)\b|(?:#1\b)",
+            lower,
+        ):
+            score += 6.0
 
         # Reward curiosity punctuation
         if "?" in text:
@@ -234,21 +274,46 @@ class HookCriticAgent:
         else:
             score -= 15.0
 
-        # Check for weak trailing words
-        last_words = stripped.lower().split()[-3:] if stripped else []
-        if any(w in last_words for w in ["and", "or", "because", "but", "so"]):
+        # Check for weak trailing words (conjunctions & prepositions)
+        last_words = [re.sub(r"[^a-z]", "", w) for w in stripped.lower().split()[-2:]]
+        dangling_set = {
+            "and",
+            "or",
+            "because",
+            "but",
+            "so",
+            "then",
+            "to",
+            "with",
+            "for",
+            "from",
+            "into",
+            "about",
+            "that",
+            "which",
+        }
+        if any(w in dangling_set for w in last_words):
             score -= 15.0
 
-        # Check opening punch
-        first_few = " ".join(stripped.split()[:8]).lower()
-        if any(trigger in first_few for trigger in HIGH_VIRAL_TRIGGERS):
+        # Check opening punch (high viral triggers or numerical hook in first 10 words)
+        first_few = " ".join(stripped.split()[:10]).lower()
+        if any(trigger in first_few for trigger in HIGH_VIRAL_TRIGGERS) or re.search(
+            r"\b\d+(?:\.\d+)?%|\$\d+|\bwhy\b|\bhow\b", first_few
+        ):
             score += 10.0
+
+        # Penalize weak conversational filler at very start
+        if any(first_few.startswith(w) for w in PASSIVE_WEAK_PHRASES):
+            score -= 10.0
 
         return max(15.0, min(95.0, round(score, 1)))
 
     def _fast_patch_hook(self, hook_text: str) -> str:
         """Inject a high-retention pattern interrupt rewrite into a 70-79 tier hook."""
         clean = hook_text.strip()
+        # Strip any pre-existing "Stop scrolling:" prefix to avoid duplicate prefixing
+        clean = re.sub(r"^stop\s+scrolling\s*[:,-]*\s*", "", clean, flags=re.IGNORECASE).strip()
+
         # Clean existing leading polite filler
         for weak in PASSIVE_WEAK_PHRASES:
             if clean.lower().startswith(weak):
