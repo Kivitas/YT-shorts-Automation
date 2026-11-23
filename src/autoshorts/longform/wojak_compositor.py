@@ -172,6 +172,7 @@ def fit_punchline(
     return font, lines, line_height
 
 
+@lru_cache(maxsize=64)
 def create_soft_drop_shadow(
     width: int,
     height: int,
@@ -353,8 +354,10 @@ def render_wojak_scene_frame(
     bg_h = h - HEADER_HEIGHT
     bg = background_img.convert("RGB")
 
-    # Ken-Burns subtle zoom drift (1.00 -> 1.03)
-    zoom = 1.0 + 0.03 * max(0.0, min(1.0, progress))
+    # Eased Ken-Burns zoom drift (1.00 -> 1.04)
+    p_clamped = max(0.0, min(1.0, progress))
+    eased_p = p_clamped * p_clamped * (3.0 - 2.0 * p_clamped)
+    zoom = 1.0 + 0.04 * eased_p
     scale = max(w / bg.width, bg_h / bg.height) * zoom
     new_w = max(w, round(bg.width * scale))
     new_h = max(bg_h, round(bg.height * scale))
@@ -364,7 +367,7 @@ def render_wojak_scene_frame(
     bg = bg.crop((left, top, left + w, top + bg_h))
     canvas.paste(bg, (0, HEADER_HEIGHT))
 
-    # 2. Position and draw Character (scaled to ~600-750px height, anchored to bottom)
+    # 2. Position and draw Character (scaled to ~600-750px height, anchored to bottom with subtle breathing bob)
     char_x = 0
     char_y = 0
     if character_img is not None:
@@ -373,14 +376,15 @@ def render_wojak_scene_frame(
         target_w = max(1, round(char.width * (target_h / char.height)))
         char = char.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
-        char_y = h - target_h
+        bob_y = round(math.sin(p_clamped * math.pi * 2.0) * 4.0) if p_clamped > 0.0 else 0
+        char_y = h - target_h + max(0, bob_y)
         if character_side == "left":
             char_x = 100
         else:
             char_x = w - target_w - 100
         canvas.paste(char, (char_x, char_y), char)
 
-    # 3. Position and draw Floating White Punchline Card (on opposite side!)
+    # 3. Position and draw Floating White Punchline Card (on opposite side with entrance slide/settle)
     clean_caption = " ".join(caption.split())
     if clean_caption:
         card_max_w = 820
@@ -414,8 +418,10 @@ def render_wojak_scene_frame(
             card_center_x = 520
             card_x0 = max(70, min(w // 2 - card_w - 60, card_center_x - card_w // 2))
 
-        # Vertical placement: centered in the background area
-        card_y0 = HEADER_HEIGHT + (bg_h - card_h) // 2
+        # Vertical placement: centered in the background area with gentle entrance rise on early frames
+        entrance_k = min(1.0, p_clamped / 0.12) if p_clamped > 0.0 else 1.0
+        entrance_offset_y = round((1.0 - (1.0 - (1.0 - entrance_k) ** 3)) * 18.0)
+        card_y0 = HEADER_HEIGHT + (bg_h - card_h) // 2 + entrance_offset_y
 
         # Render realistic soft Gaussian drop shadow
         shadow_img, s_pad_x, s_pad_y = create_soft_drop_shadow(

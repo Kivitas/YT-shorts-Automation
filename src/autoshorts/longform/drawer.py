@@ -1319,17 +1319,16 @@ def render_scene_frames(
     background_director: BackgroundDirector | None = None,
     meme_engine: bool | None = None,
     presenter: PresenterStage | None = None,
+    section_gap_seconds: float = 0.0,
 ) -> Iterator[bytes]:
     """Yield raw RGB24 frames (1920x1080) for each scene in order.
 
     Raises ValueError before drawing if the total duration exceeds MAX_VIDEO_SECONDS.
     ``max_seconds_per_section`` is only for quick previews/tests. ``scenes`` picks the sets
     in order (defaults to DEFAULT_SCENES); section i uses ``scenes[i % len(scenes)]``.
-    If ``background_director`` is passed (or if any scene is 'dynamic'), sentence-driven
-    procedural backgrounds with Kurzgesagt saturated void aesthetics, cubic Hermite
-    crossfades and Ken-Burns drift will be rendered.
-    ``meme_engine`` turns on the "Types Of..." countryball vignettes; None reads the
-    AUTOSHORTS_MEME_ENGINE env var. Off by default, so frames are unchanged.
+    ``section_gap_seconds`` pads each non-final section's visual duration to match the
+    inter-section audio gap inserted by ``_narration_filter_graph``, preventing cumulative
+    audio/video sync drift across multi-section renders.
     """
     total = float(sum(sa.duration for sa in sections))
     if total > MAX_VIDEO_SECONDS:
@@ -1355,6 +1354,7 @@ def render_scene_frames(
         background_director=director,
         meme_overlay=meme_overlay,
         presenter=presenter,
+        section_gap_seconds=section_gap_seconds if max_seconds_per_section is None else 0.0,
     )
 
 
@@ -1367,13 +1367,19 @@ def _frames(
     background_director: BackgroundDirector | None = None,
     meme_overlay: Any | None = None,
     presenter: PresenterStage | None = None,
+    section_gap_seconds: float = 0.0,
 ) -> Iterator[bytes]:
     # ``total`` and ``scenes`` stay in the signature; beats paints its own backdrop per section.
     trans_frames = max(1, int(TRANSITION_SECONDS * FPS))
     last_index = len(sections) - 1
     prev_last: Image.Image | None = None
+    running_start = 0.0
     for idx, sa in enumerate(sections):
-        dur = sa.duration if max_seconds is None else min(sa.duration, max_seconds)
+        base_dur = sa.duration if max_seconds is None else min(sa.duration, max_seconds)
+        gap_pad = (
+            float(section_gap_seconds) if (idx < last_index and section_gap_seconds > 0) else 0.0
+        )
+        dur = base_dur + gap_pad
         n = max(1, round(dur * FPS))
         kind = TRANSITIONS[idx % len(TRANSITIONS)]
         plan = plan_beat(
@@ -1382,12 +1388,13 @@ def _frames(
         shots = _section_shots(sa) or [Shot(0.0, max(dur, 0.0), "wide")]
 
         # Global start of this section, for meme vignettes timed on the whole video.
-        sec_start = sum(s.duration for s in sections[:idx]) if meme_overlay is not None else 0.0
+        sec_start = running_start if meme_overlay is not None else 0.0
+        running_start += dur
         sec_beats = None
         if background_director is not None:
             sec_beats = background_director.plan_section(
                 narration=sa.section.narration,
-                duration=sa.duration,
+                duration=dur,
                 words=sa.words,
                 section_idx=idx,
             )
@@ -1405,7 +1412,7 @@ def _frames(
                 shot,
                 t,
                 max(0, f - shot_start) / FPS,
-                sa.duration,
+                dur,
                 camera,
                 background_director=background_director,
                 beats=sec_beats,

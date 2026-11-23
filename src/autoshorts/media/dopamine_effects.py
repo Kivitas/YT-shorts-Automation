@@ -271,6 +271,27 @@ def build_zoom_punch_filter(
     return crop_str, output_label
 
 
+def _post_cut_seam_timestamps(jump_cuts: Sequence[JumpCut]) -> list[float]:
+    """Compute the post-cut timeline timestamps where each jump-cut seam lands.
+
+    When ``select='not(between(t, cut_start, cut_end))',setpts=N/FRAME_RATE/TB`` runs,
+    each cut interval ``[cut_start, cut_end]`` collapses to a single seam at
+    ``cut_start - cumulative_prior_removed``.
+    """
+    sorted_cuts = sorted(
+        (float(c.cut_start), float(c.cut_end))
+        for c in jump_cuts
+        if float(c.cut_end) > float(c.cut_start) >= 0.0
+    )
+    seams: list[float] = []
+    removed_so_far = 0.0
+    for c_start, c_end in sorted_cuts:
+        seam_t = max(0.0, c_start - removed_so_far)
+        seams.append(round(seam_t, 3))
+        removed_so_far += c_end - c_start
+    return seams
+
+
 def build_visual_momentum_filter(
     jump_cuts: Sequence[JumpCut],
     input_label: str = "top",
@@ -278,27 +299,38 @@ def build_visual_momentum_filter(
     whip_duration_sec: float = 0.08,
     target_w: int = 1080,
     target_h: int = 960,
+    post_cut_timeline: bool = True,
 ) -> tuple[str, str]:
     """Generate subtle whip-pan micro-transitions at jump cuts to maintain visual momentum.
 
     Applies a dynamic horizontal micro-shift during the transition boundaries of each cut
-    to hide audio/visual seams with energetic motion.
+    to hide audio/visual seams with energetic motion. When ``post_cut_timeline=True``
+    (the default, as this filter runs after ``build_jumpcut_select_filter``), cut timestamps
+    are mapped to their collapsed post-cut seam times so the whip-pan fires on the actual seam.
     """
     if not jump_cuts:
         return f"[{input_label}]copy[{output_label}]", output_label
 
     terms = ["0"]
-    for cut in jump_cuts:
-        st = max(0.0, cut.cut_start - whip_duration_sec)
-        et = cut.cut_end + whip_duration_sec
-        dur = max(0.01, whip_duration_sec)
-        shift_expr = (
-            f"(sin(3.14159*(t-{st:.2f})/{dur:.2f})*between(t,{st:.2f},{cut.cut_start:.2f}))"
-        )
-        shift_expr_post = (
-            f"(-sin(3.14159*(t-{cut.cut_end:.2f})/{dur:.2f})*between(t,{cut.cut_end:.2f},{et:.2f}))"
-        )
-        terms.append(f"({shift_expr}+{shift_expr_post})")
+    dur = max(0.01, whip_duration_sec)
+    if post_cut_timeline:
+        for seam_t in _post_cut_seam_timestamps(jump_cuts):
+            st = max(0.0, seam_t - dur)
+            et = seam_t + dur
+            shift_expr = f"(sin(3.14159*(t-{st:.2f})/{dur:.2f})*between(t,{st:.2f},{seam_t:.2f}))"
+            shift_expr_post = (
+                f"(-sin(3.14159*(t-{seam_t:.2f})/{dur:.2f})*between(t,{seam_t:.2f},{et:.2f}))"
+            )
+            terms.append(f"({shift_expr}+{shift_expr_post})")
+    else:
+        for cut in jump_cuts:
+            st = max(0.0, cut.cut_start - dur)
+            et = cut.cut_end + dur
+            shift_expr = (
+                f"(sin(3.14159*(t-{st:.2f})/{dur:.2f})*between(t,{st:.2f},{cut.cut_start:.2f}))"
+            )
+            shift_expr_post = f"(-sin(3.14159*(t-{cut.cut_end:.2f})/{dur:.2f})*between(t,{cut.cut_end:.2f},{et:.2f}))"
+            terms.append(f"({shift_expr}+{shift_expr_post})")
 
     impulse_expr = "+".join(terms)
     momentum_str = (
@@ -850,17 +882,36 @@ def build_complex_filtergraph(
         )
 
         if dopamine_preset.enable_zoom_punch_ins and edl and edl.zoom_punch_ins:
-            zoom_str, fg_final = build_zoom_punch_filter(
-                edl.zoom_punch_ins,
-                input_label="fg_scaled",
-                output_label="fg_zoomed",
-                target_w=width,
-                target_h=fg_h,
-                crop_focus=crop_focus,
+            remapped_punches = (
+                remap_punch_ins_for_cuts(edl.zoom_punch_ins, valid_cuts)
+                if valid_cuts
+                else edl.zoom_punch_ins
             )
-            filter_stages.append(zoom_str)
+            if remapped_punches:
+                zoom_str, fg_final = build_zoom_punch_filter(
+                    remapped_punches,
+                    input_label="fg_scaled",
+                    output_label="fg_zoomed",
+                    target_w=width,
+                    target_h=fg_h,
+                    crop_focus=crop_focus,
+                )
+                filter_stages.append(zoom_str)
+            else:
+                fg_final = "fg_scaled"
         else:
             fg_final = "fg_scaled"
+
+        if valid_cuts and wire_momentum:
+            mom_str, mom_out = build_visual_momentum_filter(
+                valid_cuts,
+                input_label=fg_final,
+                output_label="fg_momentum",
+                target_w=width,
+                target_h=fg_h,
+            )
+            filter_stages.append(mom_str)
+            fg_final = mom_out
 
         filter_stages.append(f"[bg_blur][{fg_final}]overlay=x=(W-w)/2:y=(H-h)/2[stacked]")
         current_v = "stacked"
@@ -905,6 +956,17 @@ def build_complex_filtergraph(
                 )
                 full_final = "full_cut"
 
+            if wire_momentum:
+                mom_str, mom_out = build_visual_momentum_filter(
+                    valid_cuts,
+                    input_label=full_final,
+                    output_label="full_momentum",
+                    target_w=width,
+                    target_h=height,
+                )
+                filter_stages.append(mom_str)
+                full_final = mom_out
+
         current_v = full_final
 
     elif mode == "pip_gameplay":
@@ -946,6 +1008,17 @@ def build_complex_filtergraph(
                     f"[{main_final}]select='not({'+'.join(drop_conds)})',setpts=N/FRAME_RATE/TB[main_cut]"
                 )
                 main_final = "main_cut"
+
+            if wire_momentum:
+                mom_str, mom_out = build_visual_momentum_filter(
+                    valid_cuts,
+                    input_label=main_final,
+                    output_label="main_momentum",
+                    target_w=width,
+                    target_h=height,
+                )
+                filter_stages.append(mom_str)
+                main_final = mom_out
 
         pip_w = int(380 * width / 1080) // 2 * 2
         pip_h = pip_w
@@ -1173,10 +1246,15 @@ def build_complex_filtergraph(
             )
             voice_label = "mixed_a"
 
-        # Mix SFX if available (with event-synced adelay aligned to first punch-in)
+        # Mix SFX if available (with event-synced adelay aligned to first punch-in on post-cut timeline)
         if dopamine_preset.enable_sfx and sfx_input_index is not None:
-            if edl and edl.zoom_punch_ins and edl.zoom_punch_ins[0].timestamp > 0:
-                delay_ms = int(edl.zoom_punch_ins[0].timestamp * 1000)
+            active_punches = (
+                remap_punch_ins_for_cuts(edl.zoom_punch_ins, valid_cuts)
+                if (edl and edl.zoom_punch_ins and valid_cuts)
+                else (edl.zoom_punch_ins if (edl and edl.zoom_punch_ins) else [])
+            )
+            if active_punches and active_punches[0].timestamp > 0:
+                delay_ms = int(active_punches[0].timestamp * 1000)
                 sfx_chain = f"volume=0.4,adelay={delay_ms}|{delay_ms}"
             else:
                 sfx_chain = "volume=0.4"

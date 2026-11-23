@@ -185,3 +185,100 @@ def test_pacing_handles_empty_and_invalid_input():
     inverted = [JumpCut(cut_start=4.0, cut_end=2.0)]
     assert build_pacing_events(inverted, [], clip_duration=10.0) == []
     assert build_pacing_events([JumpCut(cut_start=1.0, cut_end=2.0)], [], 0.0) == []
+
+
+# ---- Cross-cutting editing quality fixes ----------------------------------------------------
+
+
+def test_visual_momentum_remaps_cut_seams_onto_post_cut_timeline():
+    from autoshorts.media.dopamine_effects import build_visual_momentum_filter
+
+    cuts = [
+        JumpCut(cut_start=2.0, cut_end=3.5, reason="pause 1"),
+        JumpCut(cut_start=6.0, cut_end=7.0, reason="pause 2"),
+    ]
+    # Seam 1 is at 2.00s; Seam 2 is at 6.0 - (3.5 - 2.0) = 4.50s
+    filt, label = build_visual_momentum_filter(cuts, whip_duration_sec=0.08)
+    assert label == "top_momentum"
+    assert "between(t,1.92,2.00)" in filt
+    assert "between(t,2.00,2.08)" in filt
+    assert "between(t,4.42,4.50)" in filt
+    assert "between(t,4.50,4.58)" in filt
+
+
+def test_full_blur_bg_remaps_zoom_punches_after_jump_cuts():
+    from autoshorts.core.models import EditDecisionList
+    from autoshorts.media.dopamine_effects import build_complex_filtergraph, get_dopamine_preset
+
+    edl = EditDecisionList(
+        jump_cuts=[JumpCut(cut_start=2.0, cut_end=4.0, reason="2s dead air")],
+        zoom_punch_ins=[ZoomPunchIn(timestamp=6.0, scale=1.18, duration=0.8, emphasis_word="BOOM")],
+    )
+    fg, _, _ = build_complex_filtergraph(
+        source_clip_has_audio=True,
+        subtitles_path="work/subs.ass",
+        duration_sec=20.0,
+        dopamine_preset=get_dopamine_preset("high"),
+        edl=edl,
+        layout_mode="full_blur_bg",
+        sfx_input_index=2,
+    )
+    # 6.0s source time shifts earlier by 2.0s cut -> 4.00s..4.80s on the post-cut timeline
+    assert "between(t,4.00,4.80)" in fg
+    assert "adelay=4000|4000" in fg
+
+
+def test_chunk_words_splits_long_character_lines_and_caps_pause_highlight():
+    from autoshorts.media.ass_styler import build_ass_script, chunk_words
+
+    words = [
+        {"word": "INTERNATIONALIZATION", "start": 0.0, "end": 0.4},
+        {"word": "RESPONSIBILITY", "start": 0.45, "end": 0.9},
+        {"word": "NOW", "start": 1.8, "end": 2.1},
+    ]
+    chunks = chunk_words(words, words_per_burst=3, max_words=3, max_chars_per_line=22)
+    # Two 20+14 char words exceed max_chars_per_line=22 and must split into separate single-line bursts
+    assert len(chunks) == 3
+
+    # Intra-chunk pause: word 0 ends at 0.3s, word 1 starts at 0.75s (gap 0.45s < 0.5s max_gap)
+    pause_words = [
+        {"word": "WAIT", "start": 0.0, "end": 0.30},
+        {"word": "HERE", "start": 0.75, "end": 1.10},
+    ]
+    ass = build_ass_script(pause_words)
+    # Word 0 active event should cap at 0.30 + 0.25 = 0.55s instead of holding until 0.75s
+    assert "0:00:00.00,0:00:00.55" in ass
+
+
+def test_caption_corrections_and_weighted_word_spread():
+    from types import SimpleNamespace
+
+    from autoshorts.pipeline.stages_media import MediaMixin
+
+    edl = SimpleNamespace(
+        caption_corrections=[{"original": "teh", "corrected": "the"}],
+    )
+    words = [
+        {"word": "teh", "start": 0.0, "end": 0.3},
+        {"word": " Teh!", "start": 0.3, "end": 0.6},
+    ]
+    fixed = MediaMixin._apply_caption_corrections(words, edl)
+    assert [w["word"] for w in fixed] == ["the", "the!"]
+
+    spread = MediaMixin._weighted_word_spread(["a", "extraordinary."], 0.0, 2.0)
+    assert len(spread) == 2
+    assert (spread[1]["end"] - spread[1]["start"]) > (spread[0]["end"] - spread[0]["start"]) * 2.5
+
+
+def test_longform_section_gap_pads_non_final_section_frames(tmp_path: Path):
+    from autoshorts.longform.drawer import render_scene_frames
+
+    secs = [
+        _section_audio(tmp_path / "s0.wav", duration=0.2),
+        _section_audio(tmp_path / "s1.wav", duration=0.2),
+    ]
+    frames_no_gap = list(render_scene_frames(secs, "Title", section_gap_seconds=0.0))
+    frames_with_gap = list(render_scene_frames(secs, "Title", section_gap_seconds=0.2))
+    # First section gets +0.2s (6 frames @ 30fps); final section gets no trailing gap
+    assert len(frames_no_gap) == 12
+    assert len(frames_with_gap) == 18

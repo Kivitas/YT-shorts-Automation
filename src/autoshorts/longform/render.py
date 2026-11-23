@@ -373,13 +373,17 @@ def _encode(
     director = get_background_director()
     presenter = PresenterStage.create_duo_stage()
     # Auto-hide presenters mid-section so graphic explainers & 1-line subtitles hold full stage focus
-    presenter.auto_hide.add_salience_span(5.0, 10.5, salience=0.95)
+    avg_dur = (sum(float(sa.duration) for sa in sections) / len(sections)) if sections else 15.0
+    hide_start = round(max(2.5, min(5.0, avg_dur * 0.33)), 2)
+    hide_end = round(max(hide_start + 2.0, min(10.5, avg_dur * 0.72)), 2)
+    presenter.auto_hide.add_salience_span(hide_start, hide_end, salience=0.95)
     frames = render_scene_frames(
         sections,
         title,
         scenes=scenes,
         background_director=director,
         presenter=presenter,
+        section_gap_seconds=SECTION_GAP_SECONDS,
     )
     cmd = [
         get_ffmpeg_path(), "-y", "-hide_banner", "-loglevel", "error",

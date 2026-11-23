@@ -21,13 +21,15 @@ For the exhaustive engineering specification and architecture, see **[PLAN.md](P
   - **Speed-Ramp & B-Roll Cutaways**: Piecewise segment speed acceleration (`apply_speed_ramp`) and overlay B-roll insertion (`insert_broll_cutaways`) over A-roll timelines.
   - **Interactive Safe-Zone HUDs (`render_safe_zone_preview`)**: Shaded platform UI guide previews (Shorts, TikTok, Reels, YouTube) preventing mobile button obstruction.
 - 🎬 **Compositor & Visual Momentum Hardening (`src/autoshorts/media/compositor.py` & `dopamine_effects.py`)**:
+  - **Word-First Retention EDL Optimization**: Resolves word-level timestamps prior to EDL planning and runs `optimize_edl_for_retention` as an automated pacing quality gate (`job.diagnostics["pacing"]`).
   - **Split-Screen Jump-Cut Duration Sync**: Enforces `vstack=inputs=2:shortest=1` to mathematically lock the duration of top cropped speaker cuts with bottom gameplay video, eliminating timeline desync.
-  - **Whip-Pan Visual Momentum Filters**: Injects dynamic horizontal camera pans across jump cuts (`build_visual_momentum_filter`), simulating human camera operator momentum.
+  - **Post-Cut Seam Whip-Pan & Zoom Remapping**: Maps jump-cut whip-pan momentum (`build_visual_momentum_filter`), `full_blur_bg` zoom punches, and `adelay` SFX triggers onto the collapsed post-cut timeline (`remap_punch_ins_for_cuts`).
   - **Deduplicated Two-Pass Loudness Mastering**: Skips in-graph single-pass loudness normalization (`skip_in_graph_loudnorm=True`) when two-pass EBU R128 mastering (`audio_master.normalize_two_pass`) is enabled, preventing duplicate audio processing.
   - **Polished Sidechain Ducking Curve**: Tuned compressor curve (`threshold=0.08:ratio=3.5:attack=15:release={duck_release}:knee=2.5:link=average`) for seamless BGM fading behind spoken dialogue.
 - 🔤 **Kinetic ASS & Remotion Typography Engine (`src/autoshorts/media/ass_styler.py` & `remotion/`)**:
   - **Spring-Physics Overshoot Bounce (`build_spring_bounce_tags`)**: ASS override tags featuring 3-phase physics: 125% pop overshoot (0–70ms), 96% spring rebound (70–130ms), and 100% rest settle (130–180ms) with micro-rotation tilt (`\frz-2`).
   - **`ActiveBox` Subtitle Style**: High-contrast `BorderStyle=3` rounded background pill boxes behind active words, ensuring readability over complex footage.
+  - **Width-Aware Chunking & Intra-Chunk Pause Decay**: Character-budget line splitting (`max_chars_per_line=22`), EDL `caption_corrections` application, character/punctuation-weighted fallback word durations, and active-word highlight decay across intra-chunk pauses.
   - **Frame-Quantized Jump-Cut Remapping**: Snaps word-level timestamps to discrete video frame boundaries (`fps`) across dead-air excisions (`remap_words_for_jump_cuts`).
   - **GPU-Accelerated Remotion Overlays**: React-based word captions rendered via headless Chromium with CSS spring physics and FFmpeg overlay composition.
 - 📦 **Visual B-Roll Fetcher & High-CTR Thumbnail Maker (`src/autoshorts/media/`)**:

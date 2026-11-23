@@ -153,6 +153,20 @@ def _draw_gradient(
             draw.rectangle([0, y, width, y + 4], fill=(r, g, b))
 
 
+_ANIMATED_BG_THEMES = frozenset({"snowy_winter", "kitchen"})
+
+
+@functools.lru_cache(maxsize=24)
+def _cached_static_background(
+    width: int,
+    height: int,
+    theme: str,
+    visual_style: str,
+) -> Image.Image:
+    """Cached base background image for themes that do not depend on per-frame time_sec."""
+    return _draw_background_impl(width, height, theme, visual_style, 0.0)
+
+
 def draw_background(
     width: int,
     height: int,
@@ -161,6 +175,20 @@ def draw_background(
     time_sec: float = 0.0,
 ) -> Image.Image:
     """Synthesize a procedural anime/manga background tailored to the theme."""
+    norm_theme = (theme or "classroom").lower().strip()
+    if norm_theme not in _ANIMATED_BG_THEMES:
+        return _cached_static_background(width, height, norm_theme, visual_style).copy()
+    return _draw_background_impl(width, height, norm_theme, visual_style, time_sec)
+
+
+def _draw_background_impl(
+    width: int,
+    height: int,
+    theme: str,
+    visual_style: str = "anime_color",
+    time_sec: float = 0.0,
+) -> Image.Image:
+    """Internal uncached implementation of procedural anime/manga background synthesis."""
     img = Image.new("RGBA", (width, height), (30, 30, 35, 255))
     draw = ImageDraw.Draw(img)
     theme = (theme or "classroom").lower().strip()
@@ -2066,8 +2094,9 @@ def draw_subtitles(
     base_img: Image.Image,
     subtitle_text: str,
     visual_style: str = "anime_color",
+    progress: float | None = None,
 ) -> None:
-    """Draw bold, high-contrast subtitles within mobile safe zones with keyword highlights."""
+    """Draw bold, high-contrast subtitles within mobile safe zones with keyword & active-word highlights."""
     if not subtitle_text.strip():
         return
 
@@ -2081,6 +2110,11 @@ def draw_subtitles(
 
     # Word wrap subtitles cleanly
     words = subtitle_text.split()
+    active_word_idx = (
+        min(len(words) - 1, max(0, int(progress * len(words))))
+        if (progress is not None and words)
+        else -1
+    )
     lines: list[list[str]] = []
     curr_line: list[str] = []
     curr_len = 0
@@ -2132,6 +2166,7 @@ def draw_subtitles(
         "run",
     }
 
+    global_w_idx = 0
     for line_idx, line_words in enumerate(lines):
         line_str = " ".join(line_words)
         curr_y = start_y + line_idx * line_spacing + line_spacing // 2
@@ -2146,22 +2181,31 @@ def draw_subtitles(
             w_w = w_bbox[2] - w_bbox[0]
 
             clean_w = "".join(ch for ch in w.lower() if ch.isalnum())
-            if clean_w in accent_words or (len(clean_w) > 6 and line_idx == len(lines) - 1):
+            is_active = global_w_idx == active_word_idx
+            if is_active and visual_style != "manga_bw":
+                word_fill = COLOR_CYAN
+            elif (
+                is_active
+                or clean_w in accent_words
+                or (len(clean_w) > 6 and line_idx == len(lines) - 1)
+            ):
                 word_fill = COLOR_YELLOW if visual_style != "manga_bw" else (255, 255, 255)
             else:
                 word_fill = COLOR_WHITE
 
+            y_pop = curr_y - 4 if is_active else curr_y
             draw_text_with_outline(
                 draw,
-                (curr_x + w_w // 2, curr_y),
+                (curr_x + w_w // 2, y_pop),
                 w,
                 font=font,
                 fill=word_fill,
                 outline_color=(0, 0, 0),
-                outline_width=4,
+                outline_width=5 if is_active else 4,
                 anchor="mm",
             )
             curr_x += w_w
+            global_w_idx += 1
 
 
 # ============================================================================
@@ -2211,26 +2255,27 @@ def render_meme_frame(
     # 5. Composite Base Scene
     scene = Image.alpha_composite(bg_img, char_img)
 
-    # 6. Camera Motion Effects
+    # 6. Camera Motion Effects (smooth cubic easing)
     anim = (segment.animation_type or "zoom_in").lower().strip()
     scale = 1.0
     dx, dy = 0.0, 0.0
+    eased_t = 1.0 - (1.0 - max(0.0, min(1.0, t))) ** 3
 
     if anim == "zoom_in":
         # Smooth push-in zoom on character
-        scale = 1.0 + 0.22 * t
+        scale = 1.0 + 0.22 * eased_t
     elif anim == "zoom_out":
         # Pull-out reveal
-        scale = 1.25 - 0.25 * t
+        scale = 1.25 - 0.25 * eased_t
     elif anim == "shake" or segment.expression in ("shocked", "screaming"):
         # Camera shake / vibration for shock or loud punchlines
         shake_mag = max(0.0, 1.0 - t * 1.5) * 22.0
         dx = math.sin(time_sec * 45.0) * shake_mag
         dy = math.cos(time_sec * 38.0) * shake_mag
     elif anim == "pan_left":
-        dx = width * 0.08 * (0.5 - t)
+        dx = width * 0.08 * (0.5 - eased_t)
     elif anim == "pan_right":
-        dx = width * 0.08 * (t - 0.5)
+        dx = width * 0.08 * (eased_t - 0.5)
     elif anim == "parallax":
         # Foreground character moves slightly relative to background
         scale = 1.0 + 0.08 * math.sin(time_sec * 2.0)
@@ -2291,10 +2336,10 @@ def render_meme_frame(
     if heading:
         draw_section_heading(scene, heading, mode=mode, visual_style=visual_style)
 
-    # 12. Bottom Subtitles
+    # 12. Bottom Subtitles with progressive active-word highlight
     sub_text = subtitle_override or segment.subtitle_text or segment.narration
     if sub_text:
-        draw_subtitles(scene, sub_text, visual_style=visual_style)
+        draw_subtitles(scene, sub_text, visual_style=visual_style, progress=t)
 
     return scene.convert("RGB")
 

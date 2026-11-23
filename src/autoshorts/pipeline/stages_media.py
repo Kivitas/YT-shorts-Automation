@@ -305,6 +305,189 @@ class MediaMixin:
             )
             raise DownloadError(f"Precision cut download failed for job {job.id}: {e}") from e
 
+    @staticmethod
+    def _weighted_word_spread(
+        tokens: list[str],
+        rel_start: float,
+        rel_end: float,
+    ) -> list[dict[str, Any]]:
+        """Distribute word timestamps across [rel_start, rel_end] weighted by character length & punctuation."""
+        if not tokens or rel_end <= rel_start:
+            return []
+        span = rel_end - rel_start
+        weights: list[float] = []
+        for tok in tokens:
+            base_w = max(2.0, min(14.0, float(len(tok.strip(".,!?:;\"'()-")))))
+            if tok.endswith((".", "!", "?")):
+                base_w += 3.5
+            elif tok.endswith((",", ";", ":", "—", "-")):
+                base_w += 1.8
+            weights.append(base_w)
+        total_w = sum(weights) or float(len(tokens))
+        cursor = rel_start
+        out: list[dict[str, Any]] = []
+        for idx, (tok, w) in enumerate(zip(tokens, weights, strict=False)):
+            dur = span * (w / total_w)
+            w_end = rel_end if idx == len(tokens) - 1 else (cursor + dur)
+            out.append(
+                {
+                    "word": tok,
+                    "start": round(cursor, 3),
+                    "end": round(max(cursor + 0.04, w_end), 3),
+                    "probability": 1.0,
+                }
+            )
+            cursor = w_end
+        return out
+
+    @staticmethod
+    def _apply_caption_corrections(
+        words: list[dict[str, Any]],
+        edl: Any | None,
+    ) -> list[dict[str, Any]]:
+        """Apply EDL caption_corrections (original -> corrected) to word tokens."""
+        corrections = getattr(edl, "caption_corrections", None) if edl is not None else None
+        if not corrections or not words:
+            return words
+        mapping: dict[str, str] = {}
+        for item in corrections:
+            orig = item.get("original") if isinstance(item, dict) else getattr(item, "original", "")
+            corr = (
+                item.get("corrected") if isinstance(item, dict) else getattr(item, "corrected", "")
+            )
+            orig_clean = str(orig or "").strip()
+            corr_clean = str(corr or "").strip()
+            if orig_clean and corr_clean:
+                mapping[orig_clean.lower()] = corr_clean
+        if not mapping:
+            return words
+        updated: list[dict[str, Any]] = []
+        for w in words:
+            raw_word = str(w.get("word", ""))
+            stripped = raw_word.strip()
+            core = stripped.strip(".,!?:;\"'()")
+            if core.lower() in mapping:
+                prefix = stripped[: len(stripped) - len(stripped.lstrip(".,!?:;\"'()"))]
+                suffix = stripped[len(core) + len(prefix) :]
+                new_w = dict(w)
+                new_w["word"] = f"{prefix}{mapping[core.lower()]}{suffix}"
+                updated.append(new_w)
+            else:
+                updated.append(w)
+        return updated
+
+    def _resolve_clip_words(
+        self: Any,
+        job: Job,
+        use_cached_words: bool = False,
+    ) -> tuple[list[dict[str, Any]], str]:
+        """Resolve word-level timestamps for a clip: cache -> Whisper align -> transcript -> weighted spread."""
+        import autoshorts.pipeline as pipeline_mod
+
+        sel = job.selected_clips[0]
+        work_dir = pipeline_mod.get_work_dir() / job.id
+        work_dir.mkdir(parents=True, exist_ok=True)
+        raw_cut_path = Path(job.raw_video_path) if job.raw_video_path else None
+        aligned_words_cache = work_dir / "aligned_words.json"
+
+        words: list[dict[str, Any]] = []
+        timing_source = "none"
+
+        # 0. Check for existing cached aligned_words.json
+        if use_cached_words and aligned_words_cache.is_file():
+            try:
+                with open(aligned_words_cache, encoding="utf-8") as f:
+                    cached_data = json.load(f)
+                    if isinstance(cached_data, list) and cached_data:
+                        words = [
+                            w for w in cached_data if not is_audio_event_token(w.get("word", ""))
+                        ]
+                        timing_source = "cached_alignment"
+                        logger.info(
+                            "Job %s: Loaded %d words from cached aligned_words.json",
+                            job.id,
+                            len(words),
+                        )
+            except Exception as c_err:
+                logger.debug("Failed loading cached aligned_words.json: %s", c_err)
+
+        # 1. Try extracting 16kHz WAV and running align_words for exact karaoke timing
+        if not words and raw_cut_path and raw_cut_path.is_file():
+            try:
+                wav_path = work_dir / f"{job.id}_cut.wav"
+                extract_16khz_mono_wav(raw_cut_path, wav_path, ffmpeg_binary=get_ffmpeg_path())
+                cand_text = sel.candidate.text if (sel and sel.candidate) else None
+                aligned = self.transcriber.align_words(wav_path, text=cand_text)
+                if isinstance(aligned, list) and aligned:
+                    words = [
+                        w
+                        for w in aligned
+                        if isinstance(w, dict) and not is_audio_event_token(w.get("word", ""))
+                    ]
+                    if words:
+                        timing_source = "aligned"
+            except Exception as align_err:
+                logger.debug("Transcriber alignment skipped/failed: %s", align_err)
+
+        # 2. Try aligning from source transcript.json segment timestamps (keeps speech synced)
+        if not words and (work_dir / "transcript.json").is_file():
+            try:
+                with open(work_dir / "transcript.json", encoding="utf-8") as tf:
+                    t_segments = json.load(tf)
+                if isinstance(t_segments, list) and t_segments:
+                    cand_start = float(sel.candidate.start or 0.0)
+                    cand_end = float(sel.candidate.end or (cand_start + 45.0))
+                    dur = max(1.0, cand_end - cand_start)
+                    t_words: list[dict[str, Any]] = []
+                    for seg in t_segments:
+                        s_start = float(seg.get("start", 0.0))
+                        s_end = float(seg.get("end", s_start + float(seg.get("duration", 2.0))))
+                        if s_end <= cand_start or s_start >= cand_end:
+                            continue
+                        rel_start = max(0.0, s_start - cand_start)
+                        rel_end = min(dur, s_end - cand_start)
+                        seg_tokens = [
+                            t for t in seg.get("text", "").split() if not is_audio_event_token(t)
+                        ]
+                        if not seg_tokens or rel_end <= rel_start:
+                            continue
+                        t_words.extend(self._weighted_word_spread(seg_tokens, rel_start, rel_end))
+                    if t_words:
+                        words = t_words
+                        timing_source = "transcript_segments"
+                        logger.info(
+                            "Job %s: Sourced %d synced subtitle words from transcript segments.",
+                            job.id,
+                            len(words),
+                        )
+            except Exception as seg_err:
+                logger.debug("Transcript segment alignment skipped/failed: %s", seg_err)
+
+        # 3. Fallback: Heuristic timing distributed across duration (character + punctuation weighted)
+        if not words:
+            text_tokens = [t for t in sel.candidate.text.split() if not is_audio_event_token(t)]
+            dur = float(sel.candidate.duration or 45.0)
+            words = self._weighted_word_spread(text_tokens, 0.0, dur)
+            timing_source = "heuristic_spread"
+            logger.warning(
+                "Job %s: No word alignment available; subtitle timing fell back to a "
+                "duration-spread estimate (%d words over %.1fs).",
+                job.id,
+                len(words),
+                dur,
+            )
+
+        words = self._apply_caption_corrections(words, getattr(job, "edl", None))
+
+        if words:
+            try:
+                with open(aligned_words_cache, "w", encoding="utf-8") as f:
+                    json.dump(words, f, indent=2)
+            except Exception as f_err:
+                logger.debug("Failed saving aligned_words.json: %s", f_err)
+
+        return words, timing_source
+
     def _run_edl_stage(self: Any, job: Job) -> None:
         stage_id = self.state_manager.record_stage_start(job.id, "edit_planning")
         try:
@@ -317,12 +500,108 @@ class MediaMixin:
                 )
                 return
 
-            edl = self.edit_planner.generate_edl(
-                video_clip_path=clip_path,
-                transcript_text=sel.candidate.text,
-                instructions=job.custom_instructions,
-            )
+            # Pre-align word timestamps before EDL generation so the edit planner and
+            # deterministic retention optimizer have exact word boundaries.
+            pre_words: list[dict[str, Any]] = []
+            try:
+                pre_words, pre_timing_src = self._resolve_clip_words(job, use_cached_words=True)
+                if pre_words and getattr(sel.candidate, "words", None) is None:
+                    try:
+                        sel.candidate.words = pre_words  # type: ignore[attr-defined]
+                    except Exception:
+                        pass
+            except Exception as w_err:
+                logger.debug("Pre-EDL word alignment skipped: %s", w_err)
+                pre_timing_src = "none"
+
+            gen_kwargs: dict[str, Any] = {
+                "video_clip_path": clip_path,
+                "transcript_text": sel.candidate.text,
+                "instructions": job.custom_instructions,
+            }
+            try:
+                g_sig = inspect.signature(self.edit_planner.generate_edl)
+                if "word_timings" in g_sig.parameters and pre_words:
+                    gen_kwargs["word_timings"] = pre_words
+                elif "words" in g_sig.parameters and pre_words:
+                    gen_kwargs["words"] = pre_words
+            except Exception:
+                pass
+
+            edl = self.edit_planner.generate_edl(**gen_kwargs)
             job.edl = edl
+
+            # Provenance: capture planner source before retention post-optimization
+            raw_source = getattr(self.edit_planner, "last_source", None)
+            edl_source_attr = getattr(edl, "source", None)
+            planner_source = (
+                raw_source
+                if isinstance(raw_source, str)
+                else (edl_source_attr if isinstance(edl_source_attr, str) else "unknown")
+            )
+            raw_reason = getattr(self.edit_planner, "last_fallback_reason", None)
+            edl_reason_attr = getattr(edl, "fallback_reason", None)
+            planner_reason = (
+                raw_reason
+                if isinstance(raw_reason, str)
+                else (edl_reason_attr if isinstance(edl_reason_attr, str) else None)
+            )
+            placeholder = (
+                getattr(edl, "is_placeholder", False) is True or planner_source == "empty_fallback"
+            )
+
+            # Deterministic Retention Optimizer & Pacing Quality Gate:
+            # When we have aligned/segment word timings, enrich the EDL with dead-air cuts,
+            # emphasis zoom punches (no static gap > 8s), and rapid-speech BGM ducking.
+            if pre_words and pre_timing_src in (
+                "aligned",
+                "cached_alignment",
+                "transcript_segments",
+            ):
+                try:
+                    from autoshorts.edit_planner.workflow_optimizer import (
+                        analyze_edit_rhythm,
+                        optimize_edl_for_retention,
+                    )
+
+                    clip_dur = float(
+                        (edl.hook_out_sec - edl.hook_in_sec)
+                        if (edl.hook_out_sec > edl.hook_in_sec)
+                        else (sel.candidate.duration or 45.0)
+                    )
+                    initial_report = analyze_edit_rhythm(pre_words, edl, clip_dur)
+                    if (
+                        not edl.has_micro_edits
+                        or initial_report.pacing_grade in ("C", "D")
+                        or initial_report.visual_events_per_10s < 1.5
+                    ):
+                        opt_edl, opt_report = optimize_edl_for_retention(
+                            words=pre_words,
+                            edl=edl,
+                            clip_duration=clip_dur,
+                            min_silence_gap=0.45,
+                            target_zooms_per_15s=2,
+                        )
+                        # Preserve original planner provenance on optimized EDL
+                        opt_edl.source = edl.source
+                        opt_edl.fallback_reason = edl.fallback_reason
+                        job.edl = opt_edl
+                        edl = opt_edl
+                        initial_report = opt_report
+                    job.record_diagnostic(
+                        "pacing",
+                        score=initial_report.retention_pacing_score,
+                        grade=initial_report.pacing_grade,
+                        wpm=initial_report.words_per_minute,
+                        silence_ratio=initial_report.silence_ratio,
+                        visual_events_per_10s=initial_report.visual_events_per_10s,
+                    )
+                except Exception as opt_err:
+                    logger.debug("Retention EDL optimization skipped: %s", opt_err)
+
+            # Re-apply caption corrections if EDL provided any
+            if getattr(edl, "caption_corrections", None) and pre_words:
+                self._resolve_clip_words(job, use_cached_words=True)
 
             # Wire LayaRhythmEngine if BGM track exists
             if getattr(job, "bgm_path", None) and job.edl and job.edl.zoom_punch_ins:
@@ -344,7 +623,7 @@ class MediaMixin:
                 fmt = classify_format(
                     sel.candidate.text,
                     float(edl.hook_out_sec - edl.hook_in_sec),
-                    getattr(sel.candidate, "words", None),
+                    getattr(sel.candidate, "words", None) or pre_words or None,
                     job_id=job.id,
                 )
                 edl.edit_format = "ranking" if fmt.kind == "ranking" else "standard"
@@ -374,26 +653,6 @@ class MediaMixin:
                     sel.hook_text,
                 )
 
-            # Provenance: is this a real plan, a degraded plan, or a placeholder?
-            # Values are type-checked so a stubbed planner cannot leak a non-serializable
-            # object into the stage artifacts.
-            raw_source = getattr(self.edit_planner, "last_source", None)
-            edl_source_attr = getattr(edl, "source", None)
-            planner_source = (
-                raw_source
-                if isinstance(raw_source, str)
-                else (edl_source_attr if isinstance(edl_source_attr, str) else "unknown")
-            )
-            raw_reason = getattr(self.edit_planner, "last_fallback_reason", None)
-            edl_reason_attr = getattr(edl, "fallback_reason", None)
-            planner_reason = (
-                raw_reason
-                if isinstance(raw_reason, str)
-                else (edl_reason_attr if isinstance(edl_reason_attr, str) else None)
-            )
-            placeholder = (
-                getattr(edl, "is_placeholder", False) is True or planner_source == "empty_fallback"
-            )
             has_micro_edits = getattr(edl, "has_micro_edits", None) is True
             job.record_diagnostic(
                 "editing",
@@ -459,103 +718,9 @@ class MediaMixin:
             sel = job.selected_clips[0]
             work_dir = pipeline_mod.get_work_dir() / job.id
             work_dir.mkdir(parents=True, exist_ok=True)
-            raw_cut_path = Path(job.raw_video_path) if job.raw_video_path else None
             ass_path = work_dir / f"{job.id}.ass"
-            aligned_words_cache = work_dir / "aligned_words.json"
 
-            words: list[dict[str, Any]] = []
-            # Provenance of the karaoke timing actually used for this render.
-            timing_source = "none"
-
-            # 0. Check for existing cached aligned_words.json (user transcript edits)
-            if use_cached_words and aligned_words_cache.is_file():
-                try:
-                    with open(aligned_words_cache, encoding="utf-8") as f:
-                        cached_data = json.load(f)
-                        if isinstance(cached_data, list) and cached_data:
-                            words = [w for w in cached_data if not is_audio_event_token(w.get("word", ""))]
-                            timing_source = "cached_alignment"
-                            logger.info(
-                                "Job %s: Loaded %d words from cached aligned_words.json",
-                                job.id,
-                                len(words),
-                            )
-                except Exception as c_err:
-                    logger.debug("Failed loading cached aligned_words.json: %s", c_err)
-
-            # 1. Try extracting 16kHz WAV and running align_words for exact karaoke timing
-            if not words and raw_cut_path and raw_cut_path.is_file():
-                try:
-                    wav_path = work_dir / f"{job.id}_cut.wav"
-                    extract_16khz_mono_wav(raw_cut_path, wav_path, ffmpeg_binary=get_ffmpeg_path())
-                    cand_text = sel.candidate.text if (sel and sel.candidate) else None
-                    aligned = self.transcriber.align_words(wav_path, text=cand_text)
-                    if aligned:
-                        words = [w for w in aligned if not is_audio_event_token(w.get("word", ""))]
-                        timing_source = "aligned"
-                except Exception as align_err:
-                    logger.debug("Transcriber alignment skipped/failed: %s", align_err)
-
-            # 2. Try aligning from source transcript.json segment timestamps (keeps speech synced)
-            if not words and (work_dir / "transcript.json").is_file():
-                try:
-                    with open(work_dir / "transcript.json", encoding="utf-8") as tf:
-                        t_segments = json.load(tf)
-                    if isinstance(t_segments, list) and t_segments:
-                        cand_start = float(sel.candidate.start or 0.0)
-                        cand_end = float(sel.candidate.end or (cand_start + 45.0))
-                        dur = max(1.0, cand_end - cand_start)
-                        t_words: list[dict[str, Any]] = []
-                        for seg in t_segments:
-                            s_start = float(seg.get("start", 0.0))
-                            s_end = float(seg.get("end", s_start + float(seg.get("duration", 2.0))))
-                            if s_end <= cand_start or s_start >= cand_end:
-                                continue
-                            rel_start = max(0.0, s_start - cand_start)
-                            rel_end = min(dur, s_end - cand_start)
-                            seg_tokens = [
-                                t for t in seg.get("text", "").split() if not is_audio_event_token(t)
-                            ]
-                            if not seg_tokens or rel_end <= rel_start:
-                                continue
-                            step = (rel_end - rel_start) / len(seg_tokens)
-                            for i, t in enumerate(seg_tokens):
-                                t_words.append(
-                                    {
-                                        "word": t,
-                                        "start": round(rel_start + i * step, 3),
-                                        "end": round(rel_start + (i + 1) * step, 3),
-                                        "probability": 1.0,
-                                    }
-                                )
-                        if t_words:
-                            words = t_words
-                            timing_source = "transcript_segments"
-                            logger.info(
-                                "Job %s: Sourced %d synced subtitle words from transcript segments.",
-                                job.id,
-                                len(words),
-                            )
-                except Exception as seg_err:
-                    logger.debug("Transcript segment alignment skipped/failed: %s", seg_err)
-
-            # 3. Fallback: Heuristic timing distributed across duration
-            if not words:
-                text_tokens = [t for t in sel.candidate.text.split() if not is_audio_event_token(t)]
-                dur = sel.candidate.duration or 45.0
-                step = dur / max(1, len(text_tokens))
-                words = [
-                    {"word": w, "start": i * step, "end": (i + 1) * step, "probability": 1.0}
-                    for i, w in enumerate(text_tokens)
-                ]
-                timing_source = "heuristic_spread"
-                logger.warning(
-                    "Job %s: No word alignment available; subtitle timing fell back to a "
-                    "duration-spread estimate (%d words over %.1fs).",
-                    job.id,
-                    len(words),
-                    dur,
-                )
+            words, timing_source = self._resolve_clip_words(job, use_cached_words=use_cached_words)
 
             job.record_diagnostic(
                 "subtitles",
@@ -563,14 +728,6 @@ class MediaMixin:
                 word_count=len(words),
                 fallback=timing_source == "heuristic_spread",
             )
-
-            # Save aligned_words.json for transcript editing & fast re-rendering
-            if words:
-                try:
-                    with open(aligned_words_cache, "w", encoding="utf-8") as f:
-                        json.dump(words, f, indent=2)
-                except Exception as f_err:
-                    logger.debug("Failed saving aligned_words.json: %s", f_err)
 
             channel_credit = job.video_metadata.channel if job.video_metadata else None
             hook = sel.hook_text or (job.edl.recommended_hook if job.edl else "") or None

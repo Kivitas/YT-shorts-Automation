@@ -667,11 +667,9 @@ def run_wojak_pipeline(config: WojakPipelineConfig) -> WojakPipelineResult:
             logger.warning("Character resolution fallback for %s: %s", scene.country, c_exc)
         stage_secs["character"] += time.perf_counter() - _t_char
 
-        # Stream raw bytes into FFmpeg pipe with cinematic Ken-Burns camera breathing
+        # Stream raw bytes into FFmpeg pipe with smooth eased Ken-Burns camera breathing
         num_frames = int(fps * scene_dur)
-        step_frames = (
-            4  # Refresh camera push every 4 frames (7.5 fps motion rate) for speed + smoothness
-        )
+        step_frames = 2 if fps >= 24 else 1
         f_idx = 0
         while f_idx < num_frames:
             prog = f_idx / max(1, num_frames - 1)

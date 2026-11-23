@@ -129,7 +129,6 @@ def is_audio_event_token(word: str) -> bool:
     return bool(AUDIO_EVENT_PATTERN.search(w))
 
 
-
 def hex_to_ass_color(color_str: str) -> str:
     """Convert hex color (#RRGGBB, #AARRGGBB, #RGB) to ASS color format (&HAABBGGRR / &H00BBGGRR).
 
@@ -382,11 +381,13 @@ def chunk_words(
     min_words: int = 1,
     max_words: int = 3,
     max_gap_sec: float = 0.5,
+    max_chars_per_line: int | None = 22,
 ) -> list[WordChunk]:
     """Group word-level timestamps into readable bursts of 1-3 words for strict single-line display.
 
     Never wraps text onto multiple lines. Snaps chunks at sentence/clause punctuation
-    (., ?, !, :, ;, ,, -, —) or when speech pauses exceed max_gap_sec.
+    (., ?, !, :, ;, ,, -, —), when speech pauses exceed max_gap_sec, or when adding the
+    next word would exceed ``max_chars_per_line`` (preventing horizontal safe-zone overflow).
     """
     normalized_words: list[TimedWord] = []
     for item in words:
@@ -411,17 +412,25 @@ def chunk_words(
         ends_with_terminal = word_text.endswith((".", "?", "!"))
         ends_with_clause = word_text.endswith((",", ";", ":", "-", "—"))
 
-        # Check for pause gap between current and next word
+        # Check for pause gap or character-width overflow with next word
         has_large_gap = False
+        next_exceeds_chars = False
         if i + 1 < len(normalized_words):
-            next_start = normalized_words[i + 1].start
-            if (next_start - word.end) >= max_gap_sec:
+            next_word = normalized_words[i + 1]
+            if (next_word.start - word.end) >= max_gap_sec:
                 has_large_gap = True
+            if max_chars_per_line is not None and max_chars_per_line > 0:
+                cur_chars = sum(len(w.word.strip()) for w in current_chunk_words) + max(
+                    0, len(current_chunk_words) - 1
+                )
+                nxt_len = len(next_word.word.strip())
+                if cur_chars + 1 + nxt_len > max_chars_per_line:
+                    next_exceeds_chars = True
 
         count = len(current_chunk_words)
 
         should_split = False
-        if count >= max_words:
+        if count >= max_words or next_exceeds_chars:
             should_split = True
         elif count >= min_words and (ends_with_terminal or ends_with_clause or has_large_gap):
             should_split = True
@@ -940,11 +949,16 @@ def build_ass_script(
         num_words = len(chunk.words)
         for idx, active_word in enumerate(chunk.words):
             event_start = active_word.start
-            # Event ends when next word begins, or at chunk end
+            # Event ends when next word begins, or at chunk end, capped at +0.25s past word end
+            # so a word never stays frozen in its active highlight across an intra-chunk pause.
             if idx + 1 < num_words:
-                event_end = chunk.words[idx + 1].start
+                event_end = min(
+                    chunk.words[idx + 1].start, max(active_word.end + 0.25, event_start + 0.15)
+                )
             else:
-                event_end = max(active_word.end, chunk.end)
+                event_end = min(
+                    max(active_word.end, chunk.end), max(active_word.end + 0.35, event_start + 0.15)
+                )
 
             # Ensure minimum duration so brief speech isn't invisible
             if event_end <= event_start:
