@@ -130,7 +130,7 @@ class LogStreamHandler(logging.Handler):
                     continue
                 try:
                     loop.call_soon_threadsafe(self._push_to_queue, q, msg)
-                except Exception:
+                except Exception:  # noqa: S110 - a log handler must never log or raise
                     pass
         except Exception:
             self.handleError(record)
@@ -141,10 +141,10 @@ class LogStreamHandler(logging.Handler):
             if q.full():
                 try:
                     q.get_nowait()
-                except Exception:
+                except Exception:  # noqa: S110 - a log handler must never log or raise
                     pass
             q.put_nowait(msg)
-        except Exception:
+        except Exception:  # noqa: S110 - a log handler must never log or raise
             pass
 
     def subscribe(self, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str]) -> None:

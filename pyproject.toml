@@ -89,11 +89,10 @@ target-version = "py311"
 extend-exclude = ["third_party"]  # vendored ffmpeg-skill scripts, MIT (see third_party/ffmpeg_skill/THIRD_PARTY.md)
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "S110"]
 ignore = [
     "E501",     # Line too long (formatter owns line wrapping)
     "BLE001",   # Blind exception catches at pipeline, worker, CLI, and cleanup boundaries
-    "S110",     # Try-except-pass blocks (intentional suppression in fallbacks and cleanups)
     "ASYNC251", # Sleep in background worker/task
     "PLW1510",  # Subprocess run without check
     "TRY004",   # Prefer TypeError for type check
@@ -101,6 +100,8 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+# Tests may deliberately swallow exceptions
+"tests/**" = ["S110"]
 # Test suite alias modules re-export complete test suites per INTERFACES.md
 "tests/test_decider.py" = ["F403"]
 "tests/test_ingestion_slicer.py" = ["F403"]

@@ -120,7 +120,7 @@ def create_app(
                 worker_task.cancel()
                 try:
                     await worker_task
-                except (asyncio.CancelledError, Exception):
+                except (asyncio.CancelledError, Exception):  # noqa: S110 - expected on shutdown
                     pass
             try:
                 parallel_runner.shutdown(wait=False)
