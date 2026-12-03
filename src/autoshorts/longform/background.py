@@ -11,6 +11,7 @@ The canvas is RGB and is painted in place.
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import random
@@ -296,13 +297,21 @@ def _paint_sky(img: Image.Image) -> None:
 def _paint_sky_palette(img: Image.Image, top: RGB, bottom: RGB, glow: RGB) -> None:
     """Vertical gradient from ``top`` to ``bottom`` with a ``glow`` pool at top-centre."""
     w, h = img.size
+    img.paste(_sky_image(w, h, tuple(top), tuple(bottom), tuple(glow)))
+
+
+@functools.lru_cache(maxsize=16)
+def _sky_image(w: int, h: int, top: RGB, bottom: RGB, glow: RGB) -> Image.Image:
+    """Time-independent sky gradient, built once per (size, palette) and reused every frame.
+
+    The returned image is shared: callers must only read from it (``paste`` copies pixels).
+    """
     top_img = Image.new("RGB", (w, h), top)
     bottom_img = Image.new("RGB", (w, h), bottom)
     light = Image.new("RGB", (w, h), glow)
     fade = Image.linear_gradient("L").resize((w, h), Image.Resampling.BILINEAR)
     sky = Image.composite(bottom_img, top_img, fade)
-    sky = Image.composite(light, sky, _top_glow_mask(w, h))
-    img.paste(sky)
+    return Image.composite(light, sky, _top_glow_mask(w, h))
 
 
 def _hill(u: float, period: float, harmonics: tuple[tuple[int, float, float], ...]) -> float:
