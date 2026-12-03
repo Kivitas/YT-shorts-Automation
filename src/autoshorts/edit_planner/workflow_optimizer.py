@@ -129,6 +129,39 @@ def _normalize_words(words: Sequence[TimedWord | dict[str, Any]]) -> list[TimedW
     return normalized
 
 
+FILLER_WORDS = frozenset(
+    {"um", "umm", "uh", "uhh", "er", "erm", "ah", "ahh", "hmm", "hm", "mm", "mmm"}
+)
+FILLER_MIN_CUT_SECONDS = 0.2  # a gap holding a filler word is cut at this shorter length
+
+
+def find_disfluencies(words: Sequence[TimedWord]) -> set[int]:
+    """Indices of words that are speech noise: filler sounds ("um", "uh") and stutters.
+
+    A stutter is the same word repeated back to back with almost no pause ("the the"); the first
+    occurrence is dropped. Real repetition for emphasis ("very, very") is kept when punctuation
+    separates the words or a pause of 0.35 s or more sits between them.
+    """
+    out: set[int] = set()
+    for i, w in enumerate(words):
+        token = re.sub(r"[^a-z0-9']", "", w.word.lower())
+        if token in FILLER_WORDS:
+            out.add(i)
+            continue
+        if i + 1 < len(words):
+            nxt = words[i + 1]
+            nxt_token = re.sub(r"[^a-z0-9']", "", nxt.word.lower())
+            if (
+                token
+                and token == nxt_token
+                and len(token) <= 6
+                and not re.search(r"[.,;:!?]$", w.word)
+                and nxt.start - w.end < 0.35
+            ):
+                out.add(i)
+    return out
+
+
 def _merge_intervals(intervals: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
     """Merge overlapping or adjacent intervals [start, end]."""
     if not intervals:
@@ -527,13 +560,18 @@ def optimize_edl_for_retention(
 
     # Collect raw silence gaps
     raw_silence_gaps: list[tuple[float, float]] = []
-    if norm_words:
-        first_start = max(0.0, min(total_dur, norm_words[0].start))
+    # Filler sounds and stutters count as dead air: their spans merge into the surrounding gaps.
+    disfluent = find_disfluencies(norm_words)
+    filler_spans = [(norm_words[i].start, norm_words[i].end) for i in sorted(disfluent)]
+    gap_words = [w for i, w in enumerate(norm_words) if i not in disfluent]
+    spoken_words = gap_words or norm_words
+    if spoken_words:
+        first_start = max(0.0, min(total_dur, spoken_words[0].start))
         if first_start > 0.0:
             raw_silence_gaps.append((0.0, first_start))
 
-        running_end = max(0.0, min(total_dur, norm_words[0].end))
-        for nxt in norm_words[1:]:
+        running_end = max(0.0, min(total_dur, spoken_words[0].end))
+        for nxt in spoken_words[1:]:
             nxt_start = max(0.0, min(total_dur, nxt.start))
             nxt_end = max(nxt_start, min(total_dur, nxt.end))
             if nxt_start > running_end:
@@ -548,7 +586,10 @@ def optimize_edl_for_retention(
     for g_start, g_end in raw_silence_gaps:
         subs = _carve_uncovered_intervals(g_start, g_end, existing_cuts)
         for s, e in subs:
-            if (e - s) >= min_silence_gap:
+            has_filler = any(fs < e and fe > s for fs, fe in filler_spans)
+            if (e - s) >= (
+                min(min_silence_gap, FILLER_MIN_CUT_SECONDS) if has_filler else min_silence_gap
+            ):
                 uncovered_gaps.append((s, e))
 
     combined_cuts: list[JumpCut] = list(existing_cuts)
@@ -564,7 +605,11 @@ def optimize_edl_for_retention(
                     JumpCut(
                         cut_start=c_start,
                         cut_end=c_end,
-                        reason="dead air pause",
+                        reason=(
+                            "filler word"
+                            if any(fs < g_end and fe > g_start for fs, fe in filler_spans)
+                            else "dead air pause"
+                        ),
                     )
                 )
                 current_excised += c_len

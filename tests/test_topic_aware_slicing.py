@@ -94,3 +94,46 @@ def test_selection_skips_near_duplicate_topics_but_backfills() -> None:
         0,
         100,
     ]
+
+
+# --- filler / stutter removal in the retention optimizer -----------------------------------
+
+
+def _words(spec: list[tuple[str, float, float]]) -> list[dict]:
+    return [{"word": w, "start": s, "end": e, "probability": 1.0} for w, s, e in spec]
+
+
+def test_find_disfluencies_flags_fillers_and_stutters_only() -> None:
+    from autoshorts.edit_planner.workflow_optimizer import find_disfluencies
+    from autoshorts.media.ass_styler import TimedWord
+
+    ws = [
+        TimedWord(word="So", start=0.0, end=0.2),
+        TimedWord(word="um,", start=0.25, end=0.55),
+        TimedWord(word="the", start=0.6, end=0.7),
+        TimedWord(word="the", start=0.72, end=0.82),  # stutter -> first "the" dropped
+        TimedWord(word="results", start=0.85, end=1.3),
+        TimedWord(word="very,", start=1.4, end=1.6),
+        TimedWord(word="very", start=1.65, end=1.9),  # emphasis (comma) -> kept
+        TimedWord(word="good", start=1.95, end=2.3),
+    ]
+    assert find_disfluencies(ws) == {1, 2}
+
+
+def test_optimizer_cuts_filler_word_with_short_gap() -> None:
+    from autoshorts.core.models import EditDecisionList
+    from autoshorts.edit_planner.workflow_optimizer import optimize_edl_for_retention
+
+    spec: list[tuple[str, float, float]] = []
+    t = 0.0
+    for i in range(40):
+        spec.append((f"word{i}", t, t + 0.3))
+        t += 0.35
+        if i == 10:  # "um" with tight gaps: total dead span 0.1 + 0.4 + 0.1 < normal 0.45? no: 0.6
+            spec.append(("um", t, t + 0.25))
+            t += 0.3
+    edl, _ = optimize_edl_for_retention(_words(spec), EditDecisionList(), clip_duration=t)
+    reasons = [c.reason for c in edl.jump_cuts]
+    assert "filler word" in reasons
+    um_start = next(s for w, s, _ in spec if w == "um")
+    assert any(c.cut_start <= um_start + 0.1 and c.cut_end >= um_start + 0.1 for c in edl.jump_cuts)
