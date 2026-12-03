@@ -95,7 +95,9 @@ def create_app(
                     else 10,
                 )
             except Exception as e:
-                logger.warning("Failed to initialize SparkInboxWatcher in lifespan: %s", e)
+                logger.warning(
+                    "Failed to initialize SparkInboxWatcher in lifespan: %s", e, exc_info=True
+                )
 
         app_instance.state.inbox_watcher = watcher
         if run_scheduler_worker:

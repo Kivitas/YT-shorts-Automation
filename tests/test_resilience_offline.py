@@ -676,3 +676,38 @@ def test_status_codes_must_match_whole_numbers():
         classify_network_or_outage_error(RuntimeError("HTTP Error 503"))["outage_type"]
         == "youtube_outage"
     )
+
+
+def test_probe_endpoints_default_includes_youtube_and_env_override(monkeypatch) -> None:
+    from autoshorts.core import resilience
+
+    monkeypatch.delenv("AUTOSHORTS_CONNECTIVITY_PROBES", raising=False)
+    assert ("www.youtube.com", 443) in resilience._probe_endpoints()
+
+    monkeypatch.setenv("AUTOSHORTS_CONNECTIVITY_PROBES", "example.org:443, bad, :80, h:notaport")
+    assert resilience._probe_endpoints() == [("example.org", 443)]
+
+    monkeypatch.setenv("AUTOSHORTS_CONNECTIVITY_PROBES", "garbage")
+    assert resilience._probe_endpoints() == list(resilience._DEFAULT_PROBE_ENDPOINTS)
+
+
+def test_dns_blocked_but_youtube_reachable_is_not_offline(monkeypatch) -> None:
+    """A network that blocks 1.1.1.1/8.8.8.8 but reaches YouTube must not read as pc_offline."""
+    from unittest.mock import MagicMock, patch
+
+    from autoshorts.core import resilience
+
+    monkeypatch.delenv("AUTOSHORTS_CONNECTIVITY_PROBES", raising=False)
+
+    def fake_connect(address, timeout=None):
+        if address[0] in ("1.1.1.1", "8.8.8.8"):
+            raise OSError("blocked")
+        return MagicMock()
+
+    with (
+        patch("socket.create_connection", side_effect=fake_connect),
+        patch.object(resilience, "_check_http_youtube", return_value=204),
+    ):
+        status = resilience.probe_connectivity(timeout=0.1)
+    assert status.internet_online is True
+    assert status.status_mode == "online"

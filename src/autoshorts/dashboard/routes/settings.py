@@ -131,12 +131,12 @@ def register_settings(
             try:
                 update_env_file(PROJECT_ROOT / ".env", extra_env)
             except Exception as env_err:
-                logger.warning("Could not update extra keys in .env: %s", env_err)
+                logger.warning("Could not update extra keys in .env: %s", env_err, exc_info=True)
 
         try:
             new_settings = apply_settings_update(payload)
         except Exception as e:
-            logger.error("Failed to apply settings update: %s", e)
+            logger.error("Failed to apply settings update: %s", e, exc_info=True)
             raise HTTPException(status_code=400, detail=f"Failed to update settings: {e}") from e
 
         if "EACHLABS_API_KEY" in extra_env and hasattr(new_settings, "eachlabs_api_key"):
@@ -156,7 +156,7 @@ def register_settings(
 
                 pipe.llm_provider = get_provider(settings=pipe.config)
             except Exception as e:
-                logger.warning("Could not re-initialize LLM provider: %s", e)
+                logger.warning("Could not re-initialize LLM provider: %s", e, exc_info=True)
 
             # 2. Uploader
             try:
@@ -181,7 +181,7 @@ def register_settings(
                     if hasattr(pipe.config, "scheduler"):
                         pipe.scheduler.config = pipe.config.scheduler
             except Exception as e:
-                logger.warning("Could not re-initialize uploader: %s", e)
+                logger.warning("Could not re-initialize uploader: %s", e, exc_info=True)
 
             # 3. Safety Cleaner
             try:
@@ -194,7 +194,7 @@ def register_settings(
                 if hasattr(pipe, "scheduler") and pipe.scheduler is not None:
                     pipe.scheduler.cleaner = pipe.cleaner
             except Exception as e:
-                logger.warning("Could not re-initialize safety cleaner: %s", e)
+                logger.warning("Could not re-initialize safety cleaner: %s", e, exc_info=True)
 
         active_cfg = pipe.config if isinstance(getattr(pipe, "config", None), Settings) else cfg
         return {
@@ -256,7 +256,7 @@ def register_settings(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
-            logger.error("Failed to save YouTube client secret: %s", e)
+            logger.error("Failed to save YouTube client secret: %s", e, exc_info=True)
             raise HTTPException(status_code=500, detail=f"Failed to save client secret: {e}") from e
 
         active_cfg = pipe.config if isinstance(getattr(pipe, "config", None), Settings) else cfg
@@ -331,7 +331,7 @@ def register_settings(
                 "privacy_badge": provider.privacy_badge,
             }
         except Exception as e:
-            logger.error("Provider test failed for %s: %s", req.provider, e)
+            logger.error("Provider test failed for %s: %s", req.provider, e, exc_info=True)
             raise HTTPException(status_code=400, detail=str(e)) from e
 
     @app.get("/api/settings/credentials-health")

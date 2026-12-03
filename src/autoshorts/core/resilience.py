@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import logging
+import os
 import re
 import socket
 import time
@@ -28,6 +29,29 @@ class ConnectivityStatus(BaseModel):
     status_mode: Literal["online", "youtube_outage", "pc_offline"]
     message: str
     checked_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+_DEFAULT_PROBE_ENDPOINTS: tuple[tuple[str, int], ...] = (
+    ("1.1.1.1", 53),
+    ("8.8.8.8", 53),
+    ("www.youtube.com", 443),
+)
+
+
+def _probe_endpoints() -> list[tuple[str, int]]:
+    """Endpoints tried to decide whether the PC is online.
+
+    Override with AUTOSHORTS_CONNECTIVITY_PROBES="host:port,host:port" for networks that
+    block the defaults. Entries that do not parse are ignored; if none parse, the defaults
+    are used.
+    """
+    raw = os.environ.get("AUTOSHORTS_CONNECTIVITY_PROBES", "").strip()
+    parsed: list[tuple[str, int]] = []
+    for item in raw.split(","):
+        host, sep, port = item.strip().rpartition(":")
+        if sep and host and port.isdigit():
+            parsed.append((host, int(port)))
+    return parsed or list(_DEFAULT_PROBE_ENDPOINTS)
 
 
 def _check_http_youtube(timeout: float = 2.5) -> int | None:
@@ -57,9 +81,10 @@ def probe_connectivity(timeout: float = 2.5) -> ConnectivityStatus:
     start_time = time.perf_counter()
     checked_at = datetime.now(UTC).isoformat()
 
-    # 1. Probe Internet reachability (DNS resolvers: Cloudflare 1.1.1.1, Google 8.8.8.8)
+    # 1. Probe Internet reachability. Any one endpoint answering means the PC is online, so a
+    # network that blocks public DNS but reaches YouTube is not reported as offline.
     internet_online = False
-    for host, port in (("1.1.1.1", 53), ("8.8.8.8", 53)):
+    for host, port in _probe_endpoints():
         try:
             s = socket.create_connection((host, port), timeout=timeout)
             s.close()

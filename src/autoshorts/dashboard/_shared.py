@@ -227,7 +227,7 @@ def generate_title_variants(
             if isinstance(res, list) and len(res) >= 3:
                 return res[:3]
     except Exception:
-        pass
+        logger.debug("Ignored error in generate_title_variants", exc_info=True)
 
     base_hook = (hook or title or "Must Watch Insight").strip()
     v1 = build_short_title(hook=base_hook, channel=channel, title=title)
@@ -259,17 +259,17 @@ async def scheduler_worker(
             if hasattr(pipe, "scheduler") and pipe.scheduler is not None:
                 await asyncio.to_thread(pipe.scheduler.run_tick)
         except Exception as e:
-            logger.warning("Error during scheduler background run_tick: %s", e)
+            logger.warning("Error during scheduler background run_tick: %s", e, exc_info=True)
         try:
             if parallel_runner is not None and hasattr(parallel_runner, "poll_queued_jobs"):
                 await asyncio.to_thread(parallel_runner.poll_queued_jobs)
         except Exception as e:
-            logger.warning("Error during parallel queue polling: %s", e)
+            logger.warning("Error during parallel queue polling: %s", e, exc_info=True)
         try:
             if inbox_watcher is not None and hasattr(inbox_watcher, "poll_once"):
                 await asyncio.to_thread(inbox_watcher.poll_once)
         except Exception as e:
-            logger.warning("Error during inbox watcher poll_once: %s", e)
+            logger.warning("Error during inbox watcher poll_once: %s", e, exc_info=True)
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=interval_sec)
         except TimeoutError:
@@ -399,7 +399,7 @@ def _load_studio_profiles() -> list[dict[str, Any]]:
             elif isinstance(res, list):
                 return res
         except Exception:
-            pass
+            logger.debug("Ignored error in _load_studio_profiles", exc_info=True)
 
     prof_file = _get_studio_profiles_file()
     if prof_file.is_file():
@@ -423,7 +423,7 @@ def _save_studio_profile(profile: dict[str, Any]) -> dict[str, Any]:
         try:
             return sm.save_studio_profile(profile)
         except Exception:
-            pass
+            logger.debug("Ignored error in _save_studio_profile", exc_info=True)
 
     prof_file = _get_studio_profiles_file()
     prof_file.parent.mkdir(parents=True, exist_ok=True)
@@ -460,7 +460,7 @@ def _load_channel_profiles() -> list[dict[str, Any]]:
         try:
             return sm.get_channel_profiles()
         except Exception:
-            pass
+            logger.debug("Ignored error in _load_channel_profiles", exc_info=True)
 
     chan_file = _get_channel_profiles_file()
     if chan_file.is_file():
@@ -481,7 +481,7 @@ def _save_channel_profile(channel: dict[str, Any]) -> dict[str, Any]:
         try:
             return sm.save_channel_profile(channel)
         except Exception:
-            pass
+            logger.debug("Ignored error in _save_channel_profile", exc_info=True)
 
     chan_file = _get_channel_profiles_file()
     chan_file.parent.mkdir(parents=True, exist_ok=True)

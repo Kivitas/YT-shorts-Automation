@@ -243,7 +243,7 @@ def register_analytics(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> 
                 recipe = attr_engine.clone_style(job_id)
                 return {"success": True, "job_id": job_id, "style": recipe}
         except Exception:
-            pass
+            logger.debug("Ignored error in clone_style_recipe", exc_info=True)
 
         job = state_mgr.get_job(job_id) if hasattr(state_mgr, "get_job") else None
         if not job:

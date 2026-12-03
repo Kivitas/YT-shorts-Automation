@@ -176,7 +176,9 @@ def register_scheduler(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> 
                     "message": f"Successfully uploaded job #{jid} immediately.",
                 }
             except Exception as e:
-                logger.error("Immediate scheduler upload failed for slot %s: %s", jid, e)
+                logger.error(
+                    "Immediate scheduler upload failed for slot %s: %s", jid, e, exc_info=True
+                )
                 raise HTTPException(status_code=400, detail=str(e)) from e
 
         # If a specific job_id was requested but not in scheduler slots, or if no slots exist:
@@ -201,7 +203,7 @@ def register_scheduler(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> 
                     "message": f"Successfully uploaded job #{job.id} immediately.",
                 }
             except Exception as e:
-                logger.error("Immediate upload failed for job %s: %s", job.id, e)
+                logger.error("Immediate upload failed for job %s: %s", job.id, e, exc_info=True)
                 raise HTTPException(status_code=400, detail=str(e)) from e
 
         # 2. Fallback: Check for ready-for-review jobs awaiting upload
@@ -234,7 +236,7 @@ def register_scheduler(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> 
                     "message": f"Successfully uploaded job #{job.id} immediately.",
                 }
             except Exception as e:
-                logger.error("Immediate upload failed for job %s: %s", job.id, e)
+                logger.error("Immediate upload failed for job %s: %s", job.id, e, exc_info=True)
                 raise HTTPException(status_code=400, detail=str(e)) from e
 
         raise HTTPException(

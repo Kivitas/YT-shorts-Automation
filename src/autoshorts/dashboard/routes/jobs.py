@@ -99,7 +99,9 @@ def register_jobs(
                             quota_tracker=pipe.quota_tracker,
                         )
                     except Exception as e:
-                        logger.warning("Could not switch to YouTube API uploader: %s", e)
+                        logger.warning(
+                            "Could not switch to YouTube API uploader: %s", e, exc_info=True
+                        )
                 if hasattr(pipe, "scheduler") and pipe.scheduler is not None:
                     pipe.scheduler.uploader = pipe.uploader
 
@@ -566,7 +568,7 @@ def register_jobs(
                 "message": "Re-render completed successfully.",
             }
         except Exception as e:
-            logger.error("Fast re-render failed for job %s: %s", job_id, e)
+            logger.error("Fast re-render failed for job %s: %s", job_id, e, exc_info=True)
             raise HTTPException(status_code=400, detail=str(e)) from e
 
     @app.get("/api/jobs/{job_id}/candidates")
@@ -811,7 +813,7 @@ def register_jobs(
                 "upload_result": result.model_dump(),
             }
         except Exception as e:
-            logger.error("Upload now failed for job %s: %s", job_id, e)
+            logger.error("Upload now failed for job %s: %s", job_id, e, exc_info=True)
             raise HTTPException(status_code=400, detail=str(e)) from e
 
     @app.delete("/api/jobs/{job_id}")
@@ -827,7 +829,7 @@ def register_jobs(
                 paths = pipe.cleaner.cleanup_job(job_id, force=force)
                 deleted_paths = [str(p) for p in paths]
             except Exception as e:
-                logger.warning("Error purging files for job %s: %s", job_id, e)
+                logger.warning("Error purging files for job %s: %s", job_id, e, exc_info=True)
 
         return {
             "success": True,
@@ -851,7 +853,7 @@ def register_jobs(
         try:
             slots_count = state_mgr.retry_all_failed_scheduled_slots()
         except Exception as exc:
-            logger.warning(f"Could not reset failed scheduled slots: {exc}")
+            logger.warning(f"Could not reset failed scheduled slots: {exc}", exc_info=True)
         return {
             "success": True,
             "count": len(failed_jobs) + slots_count,
@@ -879,9 +881,9 @@ def register_jobs(
                         j.transition_to(JobStatus.CLEANED)
                         state_mgr.save_job(j)
                     except Exception:
-                        pass
+                        logger.debug("Ignored error in batch_clean_jobs", exc_info=True)
                 except Exception as e:
-                    logger.warning("Error cleaning job %s: %s", j.id, e)
+                    logger.warning("Error cleaning job %s: %s", j.id, e, exc_info=True)
 
         return {
             "success": True,

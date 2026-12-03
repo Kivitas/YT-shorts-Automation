@@ -126,7 +126,9 @@ def register_longform(app: FastAPI, *, _stream_video_range: Any, cfg: Any, state
                 else:
                     target_topic = title
             except Exception as ex:
-                logger.warning("Could not extract YouTube transcript for longform: %s", ex)
+                logger.warning(
+                    "Could not extract YouTube transcript for longform: %s", ex, exc_info=True
+                )
                 if not target_topic or "http" in target_topic:
                     target_topic = "Deep Dive Analysis"
 
