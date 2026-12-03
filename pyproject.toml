@@ -53,6 +53,8 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "pytest-mock>=3.14.0",
     "ruff>=0.6.9",
+    "pytest-cov>=6.0.0",
+    "mypy>=1.11.0",
 ]
 all = [
     "autoshorts[local-llm,whisper,browser,dev]",
@@ -65,6 +67,8 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "pytest-mock>=3.14.0",
     "ruff>=0.6.9",
+    "pytest-cov>=6.0.0",
+    "mypy>=1.11.0",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -74,10 +78,14 @@ packages = ["src/autoshorts"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+markers = [
+    "slow: takes more than ~20 seconds; skip with -m \"not slow\" for a quick run",
+    "ffmpeg: renders real media with the ffmpeg binary",
+]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py311"
 extend-exclude = ["third_party"]  # vendored ffmpeg-skill scripts, MIT (see third_party/ffmpeg_skill/THIRD_PARTY.md)
 
 [tool.ruff.lint]

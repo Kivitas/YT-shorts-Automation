@@ -736,6 +736,7 @@ def test_pipeline_subtitles_caching_and_customization_forwarding(
     assert "MODIFIED_CAPTION" in ass_content
 
 
+@pytest.mark.ffmpeg
 def test_real_ffmpeg_processing_editing_rerender_and_upload(
     test_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ):
@@ -1361,6 +1362,7 @@ def _ready_job(test_env: dict[str, Any], job_id: str) -> Job:
     return job
 
 
+@pytest.mark.slow
 def test_unverified_upload_never_triggers_cleanup(test_env: dict[str, Any]):
     """An unconfirmed upload (verified False) must keep its intermediates."""
     from autoshorts.pipeline import ShortsPipeline

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -137,3 +138,24 @@ def _offline_safe_connectivity(monkeypatch):
         )
 
     monkeypatch.setattr("autoshorts.scheduler.spread_scheduler.probe_connectivity", _online)
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+@pytest.fixture(autouse=True)
+def _block_external_network(monkeypatch):
+    """Fail any test that opens a non-loopback TCP connection.
+
+    Tests must mock network clients (httpx.MockTransport, patched subprocess calls). A real
+    connection would make results depend on the machine, so it is an error instead of a
+    silent pass or hang."""
+    real_connect = socket.socket.connect
+
+    def _guarded_connect(self, address):
+        host = address[0] if isinstance(address, tuple) else str(address)
+        if host not in _LOOPBACK_HOSTS and not str(host).startswith("/"):
+            raise RuntimeError(f"test attempted an external network connection to {host!r}")
+        return real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", _guarded_connect)

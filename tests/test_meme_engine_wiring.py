@@ -123,6 +123,7 @@ def _frame_image(raw: bytes) -> Image.Image:
     return Image.frombytes("RGB", (WIDTH, HEIGHT), raw)
 
 
+@pytest.mark.slow
 def test_render_path_draws_vignette_only_when_enabled(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AUTOSHORTS_MEME_ENGINE", raising=False)
     secs = _section(tmp_path, duration=3.6)  # badge at 2.52s, radar full at 3.4s

@@ -8,7 +8,7 @@ if the process dies, so a crash never leaves a job permanently locked.
 
 from __future__ import annotations
 
-import os
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,7 +20,8 @@ class JobLockedError(RuntimeError):
 
 
 def _lock_handle(handle: IO[bytes]) -> None:
-    if os.name == "nt":
+    # sys.platform (not os.name) so mypy narrows the Windows-only msvcrt import correctly.
+    if sys.platform == "win32":
         import msvcrt
 
         msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
@@ -31,7 +32,7 @@ def _lock_handle(handle: IO[bytes]) -> None:
 
 
 def _unlock_handle(handle: IO[bytes]) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         import msvcrt
 
         handle.seek(0)
