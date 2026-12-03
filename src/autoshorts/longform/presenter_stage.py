@@ -653,6 +653,14 @@ class PresenterStage:
             base.alpha_composite(overlay)
             img.paste(base.convert(img.mode))
 
+    def is_dismissed_at(self, t: float) -> bool:
+        """True when the presenter has glided fully off-stage at time ``t``.
+
+        A fully dismissed presenter draws nothing, so the scene's own figure must be drawn
+        in its place. Partially glided presenters still count as present.
+        """
+        return self.auto_hide.compute_hide_factor(t) >= 1.0
+
     def update_and_draw(
         self,
         img: Image.Image,

@@ -1152,6 +1152,9 @@ def _draw_scene(
     under the narration text. None (the default) leaves the frame unchanged.
     """
     img = Image.new("RGB", (WIDTH, HEIGHT))
+    # A presenter replaces the scene's figure while it is on stage; once fully dismissed it
+    # draws nothing, so the figure comes back and the frame matches the no-presenter frame.
+    draw_figure = presenter is None or presenter.is_dismissed_at(t)
     # The beat runs on section time: the pose, props, sprites and narration start once per
     # section. A shot cut only changes the camera, so nothing replays its entrance at each cut.
     if background_director is not None:
@@ -1174,7 +1177,7 @@ def _draw_scene(
             sa.words,
             text=False,
             draw_background=False,
-            draw_figure=(presenter is None),
+            draw_figure=draw_figure,
         )
     else:
         draw_beat(
@@ -1186,7 +1189,7 @@ def _draw_scene(
             sa.section.narration,
             sa.words,
             text=False,
-            draw_figure=(presenter is None),
+            draw_figure=draw_figure,
         )
 
     img = _shot_camera(img, shot, t_in_shot, camera_zoom)

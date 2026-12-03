@@ -149,6 +149,7 @@ def render_meme(
         for f_bytes in frame_stream:
             proc.stdin.write(f_bytes)
         proc.stdin.close()
+        proc.stdin = None  # communicate() would flush the closed pipe and raise
         stdout, stderr = proc.communicate(timeout=600)
     except Exception as pipe_err:
         proc.kill()

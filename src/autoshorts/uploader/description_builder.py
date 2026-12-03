@@ -75,6 +75,7 @@ def sanitize_youtube_text(text: str) -> str:
     if not text:
         return ""
     import re
+
     cleaned = text.replace("<", "").replace(">", "").replace("♪", "")
     # Strip any bracketed audio events e.g. [music], [Groaning], [applause], [sfx]
     cleaned = re.sub(

@@ -115,7 +115,10 @@ def test_spring_bounce_tags_match_spec_exactly() -> None:
 
 def test_spring_keyframes_in_beats_match_ass_tags() -> None:
     expected = [(0.0, 1.00), (0.070, 1.25), (0.130, 0.96), (0.180, 1.00)]
-    assert list(KARAOKE_SPRING_KEYFRAMES) == pytest.approx(expected)
+    # pytest.approx does not accept nested sequences, so compare flattened values.
+    flat_got = [x for kf in KARAOKE_SPRING_KEYFRAMES for x in kf]
+    flat_expected = [x for kf in expected for x in kf]
+    assert flat_got == pytest.approx(flat_expected)
     for (t, scale), tag_t in zip(expected[1:], (70, 130, 180), strict=True):
         assert round(t * 1000) == tag_t
         assert f"\\fscx{round(scale * 100)}\\fscy{round(scale * 100)}" in SPRING_TAGS

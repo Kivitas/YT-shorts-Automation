@@ -13,10 +13,10 @@ from autoshorts.longform.types import Section, SectionAudio
 def test_every_shot_of_a_section_draws_the_beat_on_section_time(monkeypatch) -> None:
     calls: list[tuple[float, float]] = []
 
-    def record(img, plan, t, start, end, narration, words=None, *, text=True):
+    def record(img, plan, t, start, end, narration, words=None, *, text=True, draw_figure=True):
         calls.append((start, end))
 
-    def record_text(img, plan, t, start, end, narration):
+    def record_text(img, plan, t, start, end, narration, words=None):
         calls.append((start, end))
 
     monkeypatch.setattr(drawer, "draw_beat", record)

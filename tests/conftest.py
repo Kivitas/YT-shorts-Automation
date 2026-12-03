@@ -118,3 +118,22 @@ def _pin_render_backends_to_ffmpeg_only(monkeypatch: pytest.MonkeyPatch):
         "autoshorts.media.remotion_overlay.is_remotion_ready", lambda *a, **k: False
     )
     monkeypatch.setattr("autoshorts.pipeline.stages_media.is_remotion_ready", lambda *a, **k: False)
+
+
+@pytest.fixture(autouse=True)
+def _offline_safe_connectivity(monkeypatch):
+    """Scheduler dispatch probes DNS (1.1.1.1 / 8.8.8.8). Tests must never hit the network,
+    so report a healthy connection by default. Tests that simulate an outage patch
+    ``probe_connectivity`` themselves, which overrides this default."""
+    from autoshorts.core.resilience import ConnectivityStatus
+
+    def _online(timeout: float = 2.5) -> ConnectivityStatus:
+        return ConnectivityStatus(
+            internet_online=True,
+            youtube_reachable=True,
+            sponsorblock_reachable=True,
+            status_mode="online",
+            message="test: connectivity stubbed",
+        )
+
+    monkeypatch.setattr("autoshorts.scheduler.spread_scheduler.probe_connectivity", _online)

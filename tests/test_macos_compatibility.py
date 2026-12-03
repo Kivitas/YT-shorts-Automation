@@ -124,6 +124,7 @@ def test_windows_power_management_intact():
     """Ensure Windows win32 SetThreadExecutionState behavior remains completely intact."""
     with (
         patch("sys.platform", "win32"),
+        patch("ctypes.windll", create=True),  # windll only exists on Windows
         patch("ctypes.windll.kernel32.SetThreadExecutionState", return_value=1) as mock_win32,
     ):
         assert pm.prevent_system_sleep() is True

@@ -95,8 +95,11 @@ def test_no_curve_keeps_old_output() -> None:
         _words(), edl, clip_duration=15.0, retention_curve=None, clip_start=0.0
     )
 
-    assert [(c.cut_start, c.cut_end) for c in old_path.jump_cuts] == pytest.approx(
-        [(1.66, 2.74), (4.46, 5.94), (7.76, 8.94), (10.66, 14.94)]
+    got = [(c.cut_start, c.cut_end) for c in old_path.jump_cuts]
+    expected = [(1.66, 2.74), (4.46, 5.94), (7.76, 8.94), (10.66, 14.94)]
+    # pytest.approx does not accept nested sequences, so compare flattened values.
+    assert [x for pair in got for x in pair] == pytest.approx(
+        [x for pair in expected for x in pair]
     )
     punches = [(p.timestamp, p.scale, p.duration, p.emphasis_word) for p in old_path.zoom_punch_ins]
     assert [p[3] for p in punches] == ["SECRET", "MISTAKE"]

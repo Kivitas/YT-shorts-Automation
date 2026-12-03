@@ -6,9 +6,11 @@ All transcripts are synthetic and built in code; no media is read.
 from __future__ import annotations
 
 import inspect
+import re
 
 import pytest
 
+from autoshorts.decider.laya_router import LayaRouter
 from autoshorts.decision import window_slicer as ws
 from autoshorts.decision.orchestrator import _heuristic_window_score
 from autoshorts.decision.semif_engine import evaluate_heuristic
@@ -211,16 +213,25 @@ def test_hook_bonus_is_a_named_constant() -> None:
     assert ws.HOOK_FIRST_WINDOW_SECONDS in (3.0, 4.0, 5.0)
 
 
+def _expected_with_laya_blend(text: str, pre_blend: float) -> float:
+    """Mirror the 12% LayaRouter blend applied by _heuristic_window_score."""
+    first_sentence = re.split(r"(?<=[.?!])\s+", text.strip())[0]
+    laya_unit = max(0.0, min(1.0, LayaRouter().score_hook(first_sentence).score / 100.0))
+    return min(0.98, round(0.88 * pre_blend + 0.12 * laya_unit, 4))
+
+
 def test_heuristic_fallback_applies_hook_bonus() -> None:
     hook_block = f"{HOOK_TEXT} The reason is simple."
     base = evaluate_heuristic(hook_block, 45.0)
     boosted = _heuristic_window_score(hook_block, 45.0)
 
-    assert boosted == pytest.approx(min(1.0, base + HOOK_FIRST_SCORE_BONUS), abs=1e-9)
-    assert boosted > base
+    expected = _expected_with_laya_blend(hook_block, min(1.0, base + HOOK_FIRST_SCORE_BONUS))
+    assert boosted == pytest.approx(expected, abs=1e-9)
+    assert _expected_with_laya_blend(hook_block, base) < expected
 
 
 def test_heuristic_fallback_unchanged_for_non_hook() -> None:
     base = evaluate_heuristic(NON_HOOK_TEXT, 45.0)
 
-    assert _heuristic_window_score(NON_HOOK_TEXT, 45.0) == pytest.approx(base, abs=1e-9)
+    expected = _expected_with_laya_blend(NON_HOOK_TEXT, base)
+    assert _heuristic_window_score(NON_HOOK_TEXT, 45.0) == pytest.approx(expected, abs=1e-9)

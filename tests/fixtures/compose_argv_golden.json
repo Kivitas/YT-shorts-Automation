@@ -563,6 +563,7 @@
         "argv": [
           "fake-ffmpeg",
           "-y",
+          "-accurate_seek",
           "-ss",
           "2.000",
           "-t",

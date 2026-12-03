@@ -312,7 +312,11 @@ def test_manual_upload_now_respects_caps(state_mgr: StateManager):
 
 def test_power_management_win32_calls():
     """Verify power management invokes kernel32 on Windows without errors."""
-    with patch("ctypes.windll.kernel32.SetThreadExecutionState", return_value=1) as mock_win32:
+    # ctypes.windll only exists on Windows; create it so the test also runs elsewhere.
+    with (
+        patch("ctypes.windll", create=True),
+        patch("ctypes.windll.kernel32.SetThreadExecutionState", return_value=1) as mock_win32,
+    ):
         with patch("sys.platform", "win32"):
             assert prevent_system_sleep() is True
             mock_win32.assert_called_once()

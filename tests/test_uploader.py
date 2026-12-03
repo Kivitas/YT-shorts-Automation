@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -25,6 +26,9 @@ from autoshorts.uploader.youtube_api import (
     YouTubeApiUploader,
     build_compliant_tags,
 )
+
+# publishAt must be in the future or the uploader drops the schedule; never hardcode a date.
+_FUTURE_PUBLISH_AT = (datetime.now(UTC) + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @pytest.fixture
@@ -879,7 +883,7 @@ def test_youtube_api_snippet_and_status_bounds(dummy_video: Path):
         category_id="27",
         default_language="en",
         altered_content=True,
-        publish_at="2026-12-01T10:00:00Z",
+        publish_at=_FUTURE_PUBLISH_AT,
     )
     assert res.video_id == "bounds_vid_1"
 
@@ -904,7 +908,7 @@ def test_youtube_api_snippet_and_status_bounds(dummy_video: Path):
 
     # Status: publishAt requires privacyStatus == private
     assert status["privacyStatus"] == "private"
-    assert status["publishAt"] == "2026-12-01T10:00:00Z"
+    assert status["publishAt"] == _FUTURE_PUBLISH_AT
     assert status["containsSyntheticMedia"] is True
     assert status["selfDeclaredMadeForKids"] is False
 

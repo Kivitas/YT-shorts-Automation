@@ -689,6 +689,8 @@ def run_wojak_pipeline(config: WojakPipelineConfig) -> WojakPipelineResult:
 
     # Close stdin and wait for encoding
     proc.stdin.close()
+    # communicate() would flush the already-closed pipe and raise ValueError.
+    proc.stdin = None
     stdout, stderr = proc.communicate()
 
     if proc.returncode != 0:

@@ -93,6 +93,7 @@ def write_caption_plan(
     fps: int = OVERLAY_FPS,
     top_percent: float | None = None,
     font_size: int | None = None,
+    words_per_page: int | None = None,
 ) -> Path:
     """Write the Remotion input props as JSON.
 
@@ -103,7 +104,8 @@ def write_caption_plan(
     """
     from autoshorts.media.ass_styler import is_audio_event_token
 
-    words_per_page = 2 if style_preset == "rapid" else 3
+    if words_per_page is None:
+        words_per_page = 2 if style_preset == "rapid" else 3
     resolved_font_size = font_size if font_size is not None else 46
     clean_words = [
         {"text": w.word, "start": w.start, "end": w.end}

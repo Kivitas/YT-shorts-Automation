@@ -511,6 +511,8 @@ def build_shorts_remotion_plan(
         style_preset="rapid",
         fps=fps,
         top_percent=28.0,
+        font_size=font_size,
+        words_per_page=words_per_burst,
     )
 
 

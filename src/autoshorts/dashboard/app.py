@@ -42,7 +42,6 @@ from autoshorts.core.settings_manager import (
     get_public_settings_payload,
     get_youtube_oauth_status,
     is_youtube_api_configured,
-    run_youtube_oauth_flow,
     save_youtube_client_secret,
 )
 from autoshorts.core.state_manager import StateManager, get_pt_timezone
@@ -3033,11 +3032,15 @@ def create_app(
 
         def _recover_oauth_slots() -> None:
             try:
-                recovered = state_mgr.recover_oauth_failed_slots() if hasattr(
-                    state_mgr, "recover_oauth_failed_slots"
-                ) else 0
+                recovered = (
+                    state_mgr.recover_oauth_failed_slots()
+                    if hasattr(state_mgr, "recover_oauth_failed_slots")
+                    else 0
+                )
                 if recovered:
-                    logger.info("Re-queued %d OAuth-failed scheduler slot(s) after auth.", recovered)
+                    logger.info(
+                        "Re-queued %d OAuth-failed scheduler slot(s) after auth.", recovered
+                    )
             except Exception as rec_err:
                 logger.debug("Post-OAuth slot recovery skipped: %s", rec_err)
 

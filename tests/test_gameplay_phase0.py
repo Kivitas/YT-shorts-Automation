@@ -115,7 +115,9 @@ def _run_compose(tmp_path: Path, background: Path | None, offset: float | None, 
 
     def mock_run(cmd, *args, **kwargs):
         captured.append(list(cmd))
-        Path(cmd[-1]).write_bytes(b"rendered")
+        # Only the real render target gets bytes; probe calls end in "-" / "-version".
+        if str(cmd[-1]).endswith(".mp4"):
+            Path(cmd[-1]).write_bytes(b"rendered")
         proc = MagicMock()
         proc.returncode = 0
         proc.stderr = ""
