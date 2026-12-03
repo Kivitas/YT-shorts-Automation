@@ -117,7 +117,7 @@ def read_env_file(env_path: Path | str | None = None) -> dict[str, str]:
                     v = v[1:-1]
                 res[k] = v
     except Exception as e:
-        logger.warning("Failed to read env file %s: %s", target, e)
+        logger.warning("Failed to read env file %s: %s", target, e, exc_info=True)
     return res
 
 
@@ -135,7 +135,7 @@ def update_env_file(
             content = target.read_text(encoding="utf-8")
             lines = content.splitlines()
         except Exception as e:
-            logger.warning("Failed to read existing env file %s: %s", target, e)
+            logger.warning("Failed to read existing env file %s: %s", target, e, exc_info=True)
             lines = []
 
     # Reject anything that could start a new line in the .env file, before touching anything.
@@ -462,7 +462,7 @@ def start_youtube_oauth_session(
             try:
                 _ACTIVE_OAUTH_SERVER.server_close()
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
             _ACTIVE_OAUTH_SERVER = None
 
     flow = InstalledAppFlow.from_client_secrets_file(str(c_path), scopes=eff_scopes)
@@ -553,16 +553,16 @@ def start_youtube_oauth_session(
                 try:
                     on_authorized()
                 except Exception as cb_err:
-                    logger.warning("Post-OAuth callback error: %s", cb_err)
+                    logger.warning("Post-OAuth callback error: %s", cb_err, exc_info=True)
         except Exception as exc:
             err_msg = str(exc)
-            logger.error("OAuth flow failed: %s", err_msg)
+            logger.error("OAuth flow failed: %s", err_msg, exc_info=True)
             update_youtube_oauth_state("error", f"OAuth flow failed: {err_msg}", err_msg)
         finally:
             try:
                 server.server_close()
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
             with _OAUTH_LOCK:
                 if _ACTIVE_OAUTH_SERVER is server:
                     _ACTIVE_OAUTH_SERVER = None
@@ -614,7 +614,7 @@ def run_youtube_oauth_flow(
         }
     except Exception as e:
         err_msg = str(e)
-        logger.error("OAuth flow failed: %s", err_msg)
+        logger.error("OAuth flow failed: %s", err_msg, exc_info=True)
         update_youtube_oauth_state("error", f"OAuth flow failed: {err_msg}", err_msg)
         raise
 
@@ -803,7 +803,7 @@ def apply_settings_update(
                 if isinstance(loaded, dict):
                     raw_yaml = loaded
         except Exception as e:
-            logger.warning("Failed to load config at %s: %s", target_config, e)
+            logger.warning("Failed to load config at %s: %s", target_config, e, exc_info=True)
     original_yaml = copy.deepcopy(raw_yaml)
 
     # 1. Process and update secrets in .env
@@ -1156,7 +1156,9 @@ def get_studio_profiles(data_dir: Path | None = None) -> dict[str, Any]:
                         p["is_factory"] = False
                         all_profiles[p["id"]] = p
         except Exception as e:
-            logger.warning("Failed to load studio profiles from %s: %s", profiles_file, e)
+            logger.warning(
+                "Failed to load studio profiles from %s: %s", profiles_file, e, exc_info=True
+            )
 
     return all_profiles
 
@@ -1180,7 +1182,12 @@ def save_studio_profile(
                     if isinstance(item, dict) and "id" in item:
                         custom_profiles[item["id"]] = item
         except Exception as e:
-            logger.warning("Failed to read existing studio profiles from %s: %s", profiles_file, e)
+            logger.warning(
+                "Failed to read existing studio profiles from %s: %s",
+                profiles_file,
+                e,
+                exc_info=True,
+            )
             custom_profiles = {}
 
     profile_dict = dict(profile_data)
@@ -1233,7 +1240,9 @@ def get_channel_profiles(data_dir: Path | None = None) -> list[dict[str, Any]]:
             if profiles:
                 return profiles
     except Exception as e:
-        logger.warning("Failed to load channel profiles from %s: %s", profiles_file, e)
+        logger.warning(
+            "Failed to load channel profiles from %s: %s", profiles_file, e, exc_info=True
+        )
 
     return [default_profile]
 

@@ -102,7 +102,7 @@ def _prevent_system_sleep_darwin() -> bool:
         logger.warning("caffeinate process exited immediately.")
         return False
     except Exception as exc:
-        logger.warning("Failed to spawn caffeinate process on macOS: %s", exc)
+        logger.warning("Failed to spawn caffeinate process on macOS: %s", exc, exc_info=True)
         return False
 
 
@@ -126,7 +126,7 @@ def _allow_system_sleep_darwin() -> bool:
                 logger.warning("IOKit IOPMAssertionRelease returned error code %d", ret)
                 success = False
         except Exception as exc:
-            logger.warning("Failed to release IOKit sleep assertion: %s", exc)
+            logger.warning("Failed to release IOKit sleep assertion: %s", exc, exc_info=True)
             success = False
         finally:
             _darwin_assertion_id = None
@@ -141,7 +141,7 @@ def _allow_system_sleep_darwin() -> bool:
                     _darwin_caffeinate_proc.kill()
             logger.debug("macOS caffeinate process terminated.")
         except Exception as exc:
-            logger.warning("Failed to terminate caffeinate process: %s", exc)
+            logger.warning("Failed to terminate caffeinate process: %s", exc, exc_info=True)
             success = False
         finally:
             _darwin_caffeinate_proc = None
@@ -175,7 +175,7 @@ def prevent_system_sleep() -> bool:
         logger.debug("Windows sleep prevention activated (SYSTEM_REQUIRED | AWAYMODE).")
         return True
     except Exception as e:
-        logger.warning(f"Failed to invoke Win32 SetThreadExecutionState: {e}")
+        logger.warning(f"Failed to invoke Win32 SetThreadExecutionState: {e}", exc_info=True)
         return False
 
 
@@ -201,7 +201,7 @@ def allow_system_sleep() -> bool:
         logger.debug("Windows sleep prevention cleared; normal sleep allowed.")
         return True
     except Exception as e:
-        logger.warning(f"Failed to restore Win32 SetThreadExecutionState: {e}")
+        logger.warning(f"Failed to restore Win32 SetThreadExecutionState: {e}", exc_info=True)
         return False
 
 

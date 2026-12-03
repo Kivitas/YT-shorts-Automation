@@ -112,7 +112,7 @@ class RerenderMixin:
                 try:
                     job.edl.background_style_recommendation = bg_cat
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
 
         # --- Pre-flight: verify the artifacts this re-render depends on ---------------
         rerender_state: dict[str, Any] = {
@@ -247,7 +247,7 @@ class RerenderMixin:
                     detector_fn = mod.detect_dead_air_cuts
                     break
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         if detector_fn is not None and words:
             try:

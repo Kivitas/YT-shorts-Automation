@@ -162,6 +162,7 @@ class PlaywrightStudioUploader:
                     "context_factory failed with channel=%r: %s. Retrying without channel.",
                     self.channel,
                     e,
+                    exc_info=True,
                 )
                 ctx = self.context_factory(
                     user_data_dir=str(self.edge_profile_dir),
@@ -180,7 +181,7 @@ class PlaywrightStudioUploader:
                     try:
                         ctx.close()
                     except Exception:
-                        pass
+                        logger.debug("Ignored error", exc_info=True)
             return
 
         with _PROFILE_LOCK:
@@ -201,6 +202,7 @@ class PlaywrightStudioUploader:
                             "Failed to launch browser with channel=%r: %s. Falling back to default chromium.",
                             self.channel,
                             e,
+                            exc_info=True,
                         )
                         context = None
 
@@ -251,7 +253,7 @@ class PlaywrightStudioUploader:
                             if clean:
                                 return clean
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
         return None
 
     def _has_saved_profile(self) -> bool:
@@ -368,7 +370,7 @@ class PlaywrightStudioUploader:
                                 "channel_name": channel_name or "Active Creator",
                             }
                     except Exception:
-                        pass
+                        logger.debug("Ignored error", exc_info=True)
 
                 return {"signed_in": False, "channel_name": None}
 
@@ -450,7 +452,7 @@ class PlaywrightStudioUploader:
                                     )
                                     break
                             except Exception:
-                                pass
+                                logger.debug("Ignored error", exc_info=True)
                         if detected:
                             break
 
@@ -481,7 +483,7 @@ class PlaywrightStudioUploader:
                                     )
                                     break
                             except Exception:
-                                pass
+                                logger.debug("Ignored error", exc_info=True)
 
             if detected:
                 ch_name = channel_name or "Active Creator"
@@ -507,7 +509,7 @@ class PlaywrightStudioUploader:
                 return False
 
         except Exception as e:
-            logger.error("Failed during Edge login session: %s", e)
+            logger.error("Failed during Edge login session: %s", e, exc_info=True)
             update_login_session_state(
                 status="error",
                 message=str(e),
@@ -831,7 +833,7 @@ class PlaywrightStudioUploader:
                                 ):
                                     date_in.fill(str(publish_at)[:10])
                             except Exception:
-                                pass
+                                logger.debug("Ignored error", exc_info=True)
                     except Exception as ex:
                         logger.debug("Schedule radio selection warning: %s", ex)
 
@@ -856,7 +858,7 @@ class PlaywrightStudioUploader:
                             try:
                                 vis_radio.wait_for(state="visible", timeout=5000)
                             except Exception:
-                                pass
+                                logger.debug("Ignored error", exc_info=True)
                         is_vis = (
                             vis_radio.is_visible(timeout=5000)
                             if callable(getattr(vis_radio, "is_visible", None))
@@ -867,7 +869,9 @@ class PlaywrightStudioUploader:
                         else:
                             vis_radio.click()
                     except Exception as ex:
-                        logger.warning("Could not select visibility radio %s: %s", vis_key, ex)
+                        logger.warning(
+                            "Could not select visibility radio %s: %s", vis_key, ex, exc_info=True
+                        )
 
                 # Extract video ID from link: a.style-scope.ytcp-video-info
                 video_id = ""
@@ -910,7 +914,7 @@ class PlaywrightStudioUploader:
                         try:
                             done_btn.wait_for(state="visible", timeout=8000)
                         except Exception:
-                            pass
+                            logger.debug("Ignored error", exc_info=True)
                     is_done_vis = (
                         done_btn.is_visible(timeout=5000)
                         if callable(getattr(done_btn, "is_visible", None))
@@ -924,7 +928,7 @@ class PlaywrightStudioUploader:
                 except Exception as ex:
                     # Never report success when the publish click failed (button disabled,
                     # missing, or timed out): the video would be left as an unpublished draft.
-                    logger.error("Error clicking done/publish button: %s", ex)
+                    logger.error("Error clicking done/publish button: %s", ex, exc_info=True)
                     raise
 
                 ret_privacy = "scheduled" if is_scheduled else effective_privacy
@@ -970,7 +974,7 @@ class PlaywrightStudioUploader:
                 try:
                     attempt_err.studio_step = step  # type: ignore[attr-defined]
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
                 try:
                     log_dir = get_data_dir() / "logs"
                     log_dir.mkdir(parents=True, exist_ok=True)
@@ -1021,5 +1025,5 @@ class PlaywrightStudioUploader:
                     self.last_verification_kind = "studio_dom"
                 return reachable
         except Exception as e:
-            logger.warning("Studio video verification error for %s: %s", video_id, e)
+            logger.warning("Studio video verification error for %s: %s", video_id, e, exc_info=True)
             return False

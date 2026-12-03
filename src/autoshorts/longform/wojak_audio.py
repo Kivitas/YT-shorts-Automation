@@ -798,7 +798,7 @@ def assemble_wojak_audio(
                     master_mix += looped * 0.75
                     bgm_loaded = True
             except Exception as exc:
-                logger.warning("Could not read custom music file %s: %s", p, exc)
+                logger.warning("Could not read custom music file %s: %s", p, exc, exc_info=True)
 
     if not bgm_loaded:
         logger.info("Synthesizing procedural %s BGM (%.1fs)...", mood, total_duration_sec)
@@ -862,6 +862,8 @@ def assemble_wojak_audio(
                 TRUE_PEAK_CEILING,
             )
     except Exception as exc:
-        logger.warning("EBU R128 normalization skipped (%s); unmastered WAV retained", exc)
+        logger.warning(
+            "EBU R128 normalization skipped (%s); unmastered WAV retained", exc, exc_info=True
+        )
 
     return output_wav_path

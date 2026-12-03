@@ -373,7 +373,7 @@ def _synthesize_procedural_wav(track_id: str, dest_path: Path, duration_sec: flo
                 frames.extend(struct.pack("<h", sample_int))
             wf.writeframes(frames)
     except Exception as w_err:
-        logger.error("Pure Python wave synthesis failed: %s", w_err)
+        logger.error("Pure Python wave synthesis failed: %s", w_err, exc_info=True)
         raise
 
 
@@ -561,6 +561,7 @@ def fetch_live_trending_music(
             type(e).__name__,
             report.status,
             report.message,
+            exc_info=True,
         )
         return _build_music_result(
             [],

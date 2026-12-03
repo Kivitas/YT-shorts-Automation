@@ -184,5 +184,9 @@ class MusicScoutAgent:
             logger.info("Generated and cached eachlabs music track: %s", downloaded)
             return downloaded
         except Exception as exc:
-            logger.warning("eachlabs music generation failed (%s); falling back to catalog.", exc)
+            logger.warning(
+                "eachlabs music generation failed (%s); falling back to catalog.",
+                exc,
+                exc_info=True,
+            )
             return None

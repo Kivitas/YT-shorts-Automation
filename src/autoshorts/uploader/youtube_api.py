@@ -310,7 +310,7 @@ class YouTubeApiUploader:
                 # granted fails with invalid_scope.
                 creds = Credentials.from_authorized_user_file(str(self.token_path))
             except Exception as e:
-                logger.warning(f"Failed to read existing token file: {e}")
+                logger.warning(f"Failed to read existing token file: {e}", exc_info=True)
 
         if creds and creds.expired and creds.refresh_token:
             logger.info("Refreshing expired YouTube OAuth access token...")
@@ -322,7 +322,9 @@ class YouTubeApiUploader:
                 logger.info("Successfully refreshed and saved OAuth token.")
             except Exception as e:
                 report = classify_api_error("youtube_oauth", e)
-                logger.error(f"Failed to refresh OAuth token: {report.message} ({e})")
+                logger.error(
+                    f"Failed to refresh OAuth token: {report.message} ({e})", exc_info=True
+                )
                 if report.status in ("revoked", "expired", "invalid_key"):
                     try:
                         from autoshorts.core.credential_guardian import (
@@ -337,7 +339,7 @@ class YouTubeApiUploader:
                             str(e),
                         )
                     except Exception:
-                        pass
+                        logger.debug("Ignored error", exc_info=True)
                 # Never fall through to the interactive browser OAuth flow here: an
                 # unattended pipeline would block on it. Surface a clear error instead.
                 raise CredentialsError(
@@ -391,7 +393,9 @@ class YouTubeApiUploader:
                 else:
                     self.quota_tracker.record_upload(1)
         except Exception as e:
-            logger.warning("Could not record upload quota exhaustion in tracker: %s", e)
+            logger.warning(
+                "Could not record upload quota exhaustion in tracker: %s", e, exc_info=True
+            )
 
     def add_to_playlist(self, video_id: str, playlist_id: str) -> PostActionResult:
         """Add an uploaded video to a YouTube playlist via playlistItems.insert.
@@ -428,6 +432,7 @@ class YouTubeApiUploader:
                 video_id,
                 playlist_id,
                 e,
+                exc_info=True,
             )
             return PostActionResult(video_id=video_id, action="playlist", ok=False, error=str(e))
 
@@ -461,7 +466,9 @@ class YouTubeApiUploader:
             logger.info("Comment successfully posted to video %s (id: %s).", video_id, comment_id)
             return PostActionResult(video_id=video_id, action="comment", ok=True, value=comment_id)
         except Exception as e:
-            logger.warning("Video %s: failed to post the pinned comment: %s", video_id, e)
+            logger.warning(
+                "Video %s: failed to post the pinned comment: %s", video_id, e, exc_info=True
+            )
             return PostActionResult(video_id=video_id, action="comment", ok=False, error=str(e))
 
     def upload_thumbnail(self, video_id: str, thumbnail_path: Path) -> bool:
@@ -519,6 +526,7 @@ class YouTubeApiUploader:
                 video_id,
                 type(typed).__name__,
                 e,
+                exc_info=True,
             )
             return False
 
@@ -564,7 +572,7 @@ class YouTubeApiUploader:
                         "duration": details.get("duration", ""),
                     }
             except Exception as e:
-                logger.warning(f"Failed to batch fetch videos {batch[:3]}...: {e}")
+                logger.warning(f"Failed to batch fetch videos {batch[:3]}...: {e}", exc_info=True)
 
         return results
 
@@ -646,7 +654,8 @@ class YouTubeApiUploader:
                 backoff_sec = min(60.0, (2**retry_count) + random.uniform(0.1, 1.0))
                 logger.warning(
                     f"Upload chunk error ({ex}); retrying in {backoff_sec:.1f}s "
-                    f"(attempt {retry_count}/{self.max_retries}, outage: {outage_info.get('outage_type', 'none')})..."
+                    f"(attempt {retry_count}/{self.max_retries}, outage: {outage_info.get('outage_type', 'none')})...",
+                    exc_info=True,
                 )
                 time.sleep(backoff_sec)
 
@@ -819,7 +828,7 @@ class YouTubeApiUploader:
                 try:
                     fd.close()
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
 
         video_id = response.get("id")
         if not video_id:
@@ -1016,5 +1025,5 @@ class YouTubeApiUploader:
             if isinstance(typed, TransientUploadError | RateLimitError):
                 logger.warning(f"Transient error verifying video {video_id}; will retry: {e}")
                 return False
-            logger.error(f"Failed to verify video {video_id}: {typed}")
+            logger.error(f"Failed to verify video {video_id}: {typed}", exc_info=True)
             raise typed from e

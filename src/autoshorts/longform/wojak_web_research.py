@@ -210,7 +210,9 @@ def list_channel_videos(
     try:
         entries = (lister or _default_lister)(url, limit)
     except Exception as exc:
-        logger.warning("Could not list videos for channel %s: %s", url, _ascii(str(exc)))
+        logger.warning(
+            "Could not list videos for channel %s: %s", url, _ascii(str(exc)), exc_info=True
+        )
         return []
 
     videos = [video for video in (_to_channel_video(entry) for entry in entries) if video]

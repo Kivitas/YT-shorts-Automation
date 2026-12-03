@@ -282,7 +282,9 @@ class TimeSeriesForecastingEngine:
             try:
                 return self._forecast_numpy_scipy(points)
             except Exception as e:
-                logger.warning("NumPy/SciPy tier failed (%s); falling back to Tier 3.", e)
+                logger.warning(
+                    "NumPy/SciPy tier failed (%s); falling back to Tier 3.", e, exc_info=True
+                )
 
         return self._forecast_pure_python(points)
 
@@ -308,7 +310,7 @@ class TimeSeriesForecastingEngine:
                         h = max(0.01, (t - t0).total_seconds() / 3600.0)
                         points.append((h, float(snap.views)))
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
             if not points:
                 # Use current views and velocity
                 v = float(getattr(telemetry, "views", 0.0))

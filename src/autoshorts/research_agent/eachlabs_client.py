@@ -66,7 +66,7 @@ def _api_key() -> str:
         try:
             key = settings_manager.read_env_file(None).get(API_KEY_ENV, "").strip()
         except Exception:
-            logger.warning("Could not read %s fallback from .env", API_KEY_ENV)
+            logger.warning("Could not read %s fallback from .env", API_KEY_ENV, exc_info=True)
             key = ""
     return key
 

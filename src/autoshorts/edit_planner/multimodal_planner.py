@@ -243,7 +243,7 @@ class MultimodalEditPlanner(EditPlanner):
                 elif hasattr(self.provider, "complete_multimodal"):
                     raw_output = self.provider.complete_multimodal(clip_path, prompt=prompt)
             except Exception as e:
-                logger.warning("Multimodal video analysis failed: %s", e)
+                logger.warning("Multimodal video analysis failed: %s", e, exc_info=True)
                 degrade_note = f"multimodal analysis failed: {e}"
                 if not self.config.fallback_to_transcript:
                     self._record("empty_fallback", degrade_note)
@@ -274,7 +274,7 @@ class MultimodalEditPlanner(EditPlanner):
                         fallback_reason="provider lacks complete() interface",
                     )
             except Exception as e:
-                logger.warning("Transcript-only edit planning failed: %s", e)
+                logger.warning("Transcript-only edit planning failed: %s", e, exc_info=True)
                 reason = f"transcript-only planning failed: {e}"
                 self._record("empty_fallback", reason)
                 return create_empty_edl(clip_duration=clip_duration, fallback_reason=reason)
@@ -314,7 +314,7 @@ Do NOT include markdown explanations or code blocks outside the JSON.
                     validated_edl = validate_edl(repaired_output)
                     logger.info("EDL schema-repair retry succeeded!")
             except Exception as err:
-                logger.warning("EDL schema-repair retry failed: %s", err)
+                logger.warning("EDL schema-repair retry failed: %s", err, exc_info=True)
 
         # If both initial and repair attempts failed, use deterministic fallback
         if validated_edl is None:

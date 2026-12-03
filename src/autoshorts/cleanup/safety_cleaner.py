@@ -708,7 +708,7 @@ class SafetyCleaner(Cleaner):
                 )
                 continue
             except Exception as e:
-                logger.warning("Failed to prune work directory '%s': %s", d, e)
+                logger.warning("Failed to prune work directory '%s': %s", d, e, exc_info=True)
                 continue
 
             # Clean dangling lock file if present
@@ -718,7 +718,7 @@ class SafetyCleaner(Cleaner):
                     self.assert_safe_to_delete(lock_file)
                     self._delete_path_with_backoff(lock_file, permanent=eff_permanent)
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
 
             # Update StateManager status to CLEANED only for real tracked job ids
             if self.state_manager is not None:

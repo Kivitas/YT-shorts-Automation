@@ -70,7 +70,7 @@ class VisualFetcher:
                 if key:
                     return key
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
         return os.environ.get("PEXELS_API_KEY")
 
     def _cache_path(self, identifier: str, ext: str = ".mp4") -> Path:
@@ -163,7 +163,7 @@ class VisualFetcher:
                             )
                         )
             except Exception as exc:
-                logger.warning("Error fetching B-roll for query %r: %s", q, exc)
+                logger.warning("Error fetching B-roll for query %r: %s", q, exc, exc_info=True)
 
         return assets
 
@@ -226,7 +226,7 @@ class VisualFetcher:
                             )
                         )
             except Exception as exc:
-                logger.warning("Error fetching stock image for %r: %s", q, exc)
+                logger.warning("Error fetching stock image for %r: %s", q, exc, exc_info=True)
 
         return assets
 

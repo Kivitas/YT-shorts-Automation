@@ -2664,7 +2664,7 @@ def _draw_authentic_wojak_base(
             _draw_props_and_hands(draw, spec, skin_tone, y_shift=y_shift)
             return True
     except Exception as exc:
-        logger.warning("Could not render authentic wojak base: %s", exc)
+        logger.warning("Could not render authentic wojak base: %s", exc, exc_info=True)
         return False
 
 

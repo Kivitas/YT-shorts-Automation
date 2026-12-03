@@ -297,7 +297,7 @@ class MediaMixin:
             try:
                 self.state_manager.save_job(job)
             except Exception:  # pragma: no cover - state write is best-effort here
-                pass
+                logger.debug("Ignored error", exc_info=True)
             self.state_manager.record_stage_complete(
                 stage_id,
                 status="FAILED",
@@ -509,7 +509,7 @@ class MediaMixin:
                     try:
                         sel.candidate.words = pre_words  # type: ignore[attr-defined]
                     except Exception:
-                        pass
+                        logger.debug("Ignored error", exc_info=True)
             except Exception as w_err:
                 logger.debug("Pre-EDL word alignment skipped: %s", w_err)
                 pre_timing_src = "none"
@@ -526,7 +526,7 @@ class MediaMixin:
                 elif "words" in g_sig.parameters and pre_words:
                     gen_kwargs["words"] = pre_words
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
             edl = self.edit_planner.generate_edl(**gen_kwargs)
             job.edl = edl
@@ -691,7 +691,10 @@ class MediaMixin:
         except Exception as e:
             reason = f"edit planning raised: {e}"
             logger.warning(
-                "Edit planning failed for job %s: %s; falling back to clean EDL", job.id, e
+                "Edit planning failed for job %s: %s; falling back to clean EDL",
+                job.id,
+                e,
+                exc_info=True,
             )
             job.edl = create_empty_edl(fallback_reason=reason)
             job.record_diagnostic(
@@ -705,7 +708,7 @@ class MediaMixin:
             try:
                 self.state_manager.save_job(job)
             except Exception:  # pragma: no cover
-                pass
+                logger.debug("Ignored error", exc_info=True)
             self.state_manager.record_stage_complete(
                 stage_id, status="FAILED", artifacts={"error": str(e)}
             )
@@ -943,7 +946,10 @@ class MediaMixin:
                     raw = Path(job.raw_video_path) if job.raw_video_path else None
                 except Exception as dl_err:
                     logger.warning(
-                        "Job %s: automatic re-download attempt failed: %s", job.id, dl_err
+                        "Job %s: automatic re-download attempt failed: %s",
+                        job.id,
+                        dl_err,
+                        exc_info=True,
                     )
 
         if not nonempty_fn(raw):
@@ -1070,7 +1076,7 @@ class MediaMixin:
                     "method_used": res.method_used.value,
                 }
             except Exception as err:
-                logger.warning("Job %s: variant %s failed: %s", job.id, name, err)
+                logger.warning("Job %s: variant %s failed: %s", job.id, name, err, exc_info=True)
                 return name, {"ok": False, "error": str(err)}
 
         with ThreadPoolExecutor(max_workers=len(extra)) as pool:
@@ -1252,7 +1258,12 @@ class MediaMixin:
                     chyron_obj.headline_text,
                 )
             except Exception as exc:
-                logger.warning("Job %s: failed to merge chyron into ASS subtitles: %s", job.id, exc)
+                logger.warning(
+                    "Job %s: failed to merge chyron into ASS subtitles: %s",
+                    job.id,
+                    exc,
+                    exc_info=True,
+                )
 
         job.record_diagnostic(
             "chyron",
@@ -1490,7 +1501,9 @@ class MediaMixin:
                             self._render_variants(job, render_request, output_dir)
                         )
                     except Exception as var_err:  # never lose the primary render over a variant
-                        logger.warning("Job %s: variant rendering failed: %s", job.id, var_err)
+                        logger.warning(
+                            "Job %s: variant rendering failed: %s", job.id, var_err, exc_info=True
+                        )
 
                 variant_thread = threading.Thread(target=_run_variants, daemon=True)
                 variant_thread.start()
@@ -1573,7 +1586,9 @@ class MediaMixin:
             try:
                 normalize_two_pass(Path(final_path), Path(final_path), float(target_lufs))
             except Exception as loud_err:
-                logger.warning("Job %s: two-pass loudness skipped: %s", job.id, loud_err)
+                logger.warning(
+                    "Job %s: two-pass loudness skipped: %s", job.id, loud_err, exc_info=True
+                )
             delivery = check_delivery(Path(final_path))
             job.record_diagnostic("delivery", ok=delivery["ok"], issues=delivery["issues"])
 
@@ -1608,7 +1623,9 @@ class MediaMixin:
                             if hasattr(job.selected_clips[0], "__dict__"):
                                 job.selected_clips[0].__dict__["thumbnail_path"] = str(thumb_path)
                 except Exception as t_err:
-                    logger.warning("Job %s: Auto-thumbnail extraction failed: %s", job.id, t_err)
+                    logger.warning(
+                        "Job %s: Auto-thumbnail extraction failed: %s", job.id, t_err, exc_info=True
+                    )
 
             # Optional low-resolution fast preview
             if self.config.media.generate_lowres_preview:
@@ -1626,12 +1643,17 @@ class MediaMixin:
                         if has_varkw or k in p_sig.parameters:
                             prev_kwargs[k] = v
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
                 try:
                     self.compositor.generate_preview(**prev_kwargs)
                     job.preview_video_path = str(preview_path)
                 except Exception as p_err:
-                    logger.warning("Job %s: Low-res preview generation failed: %s", job.id, p_err)
+                    logger.warning(
+                        "Job %s: Low-res preview generation failed: %s",
+                        job.id,
+                        p_err,
+                        exc_info=True,
+                    )
 
             # Publish a compact editing summary so a finished render is explainable
             # without digging through per-stage logs.

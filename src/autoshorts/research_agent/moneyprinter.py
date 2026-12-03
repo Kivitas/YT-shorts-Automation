@@ -587,7 +587,7 @@ def _fallback_synthesize_audio(
             wf.writeframes(frames)
         return wav_target, words, total_dur
     except Exception as e:
-        logger.error("Audio fallback synthesis failed: %s", e)
+        logger.error("Audio fallback synthesis failed: %s", e, exc_info=True)
         # Touch target
         output_audio_path.touch()
         return output_audio_path, words, total_dur
@@ -743,6 +743,7 @@ def synthesize_neural_tts(
             "Reason: edge-tts failed (%s) and Kokoro was unavailable or failed. "
             "Check network access to Microsoft Edge TTS.",
             tts_err,
+            exc_info=True,
         )
         return _fallback_synthesize_audio(text, output_audio_path, output_words_path)
 
@@ -880,7 +881,7 @@ def create_faceless_short_job(
             if section_path.is_file() and section_path.stat().st_size == 0:
                 section_path.unlink(missing_ok=True)
     except Exception as mux_err:
-        logger.warning("Base video mux failed (%s); cleaning up.", mux_err)
+        logger.warning("Base video mux failed (%s); cleaning up.", mux_err, exc_info=True)
         if section_path.is_file() and section_path.stat().st_size == 0:
             section_path.unlink(missing_ok=True)
 

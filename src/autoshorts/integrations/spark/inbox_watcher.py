@@ -221,7 +221,7 @@ def parse_spark_import(text: str) -> list[SparkClipHint]:
             if hints:
                 return hints
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
         # Attempt YAML parse
         try:
@@ -238,7 +238,7 @@ def parse_spark_import(text: str) -> list[SparkClipHint]:
             if hints:
                 return hints
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
     # 2. Line-by-line fallback for pipe-delimited text or raw URL lists
     lines = cleaned.splitlines()
@@ -374,7 +374,9 @@ class SparkInboxWatcher:
                 try:
                     self.on_jobs_parsed(hints, file_path)
                 except Exception as cb_err:
-                    logger.error("Callback error during inbox processing: %s", cb_err)
+                    logger.error(
+                        "Callback error during inbox processing: %s", cb_err, exc_info=True
+                    )
 
             # Move file to inbox/processed/
             dest_path = self._move_file_safe(file_path, self.processed_dir)
@@ -388,7 +390,9 @@ class SparkInboxWatcher:
                     "Inbox file '%s' disappeared during processing: %s", file_path.name, err
                 )
                 return
-            logger.warning("Failed to parse inbox file '%s': %s", file_path.name, err)
+            logger.warning(
+                "Failed to parse inbox file '%s': %s", file_path.name, err, exc_info=True
+            )
             # Move to failed/ and write reason file
             try:
                 dest_path = self._move_file_safe(file_path, self.failed_dir)
@@ -451,7 +455,7 @@ class SparkInboxWatcher:
             try:
                 self.poll_once()
             except Exception as e:
-                logger.error("Unexpected error in inbox watcher loop: %s", e)
+                logger.error("Unexpected error in inbox watcher loop: %s", e, exc_info=True)
 
             # Sleep in small increments for responsive shutdown
             for _ in range(self.poll_interval_sec * 10):

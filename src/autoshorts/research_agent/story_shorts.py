@@ -371,7 +371,12 @@ def generate_story(
         raw = llm.complete(prompt)
         return parse_story_response(raw, mood, provider, auto_adjust=True)
     except Exception as exc:
-        logger.warning("Story generation via %s failed (%s); using curated story.", provider, exc)
+        logger.warning(
+            "Story generation via %s failed (%s); using curated story.",
+            provider,
+            exc,
+            exc_info=True,
+        )
         return _curated_draft(mood, provider)
 
 
@@ -491,7 +496,7 @@ def create_story_job(
             if section_path.is_file() and section_path.stat().st_size == 0:
                 section_path.unlink(missing_ok=True)
     except Exception as exc:
-        logger.warning("Story mux failed (%s); cleaning up.", exc)
+        logger.warning("Story mux failed (%s); cleaning up.", exc, exc_info=True)
         if section_path.is_file() and section_path.stat().st_size == 0:
             section_path.unlink(missing_ok=True)
 

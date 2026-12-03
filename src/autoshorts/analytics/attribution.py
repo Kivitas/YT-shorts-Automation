@@ -413,18 +413,18 @@ class PerformanceAttributionEngine:
                     config.branding.layout_mode = recipe.layout_mode
                     config.branding.color_grading = recipe.color_grading
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
             if hasattr(config, "subtitles") and config.subtitles is not None:
                 try:
                     config.subtitles.style_preset = recipe.style_preset
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
             if hasattr(config, "job_defaults") and config.job_defaults is not None:
                 try:
                     config.job_defaults.background_category = recipe.background_category
                     config.job_defaults.background_style = recipe.background_category
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
             if isinstance(config, dict):
                 config["layout_mode"] = recipe.layout_mode
                 config["style_preset"] = recipe.style_preset
@@ -441,7 +441,7 @@ class PerformanceAttributionEngine:
                         try:
                             setattr(config, attr_name, getattr(recipe, attr_name))
                         except Exception:
-                            pass
+                            logger.debug("Ignored error", exc_info=True)
 
         # Persist auto-tuned winners to data/autotune_winners.json
         try:
@@ -468,7 +468,7 @@ class PerformanceAttributionEngine:
             atomic_write(winners_path, json.dumps(winners_data, indent=2))
             logger.info("Persisted auto-tuned winning recipe to %s", winners_path)
         except Exception as p_err:
-            logger.warning("Could not persist autotune_winners.json: %s", p_err)
+            logger.warning("Could not persist autotune_winners.json: %s", p_err, exc_info=True)
 
         return {
             "applied": True,

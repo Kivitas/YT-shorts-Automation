@@ -124,5 +124,5 @@ def get_country_flag(country_name: str, target_height: int = 50) -> Image.Image 
             # Add subtle 1px border so light flags (like Japan or Finland) contrast on white headers
             return ImageOps.expand(resized, border=1, fill=(210, 215, 222, 255))
     except Exception as exc:
-        logger.warning("Error processing flag for %s: %s", country_name, exc)
+        logger.warning("Error processing flag for %s: %s", country_name, exc, exc_info=True)
         return None

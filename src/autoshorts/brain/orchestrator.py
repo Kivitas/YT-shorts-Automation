@@ -438,7 +438,11 @@ Return ONLY the plain narration script text with no stage directions, emojis, or
                     generated = generated.strip("\"'")
                     return generated
             except Exception as e:
-                logger.warning("LLM script generation failed (%s); using deterministic script.", e)
+                logger.warning(
+                    "LLM script generation failed (%s); using deterministic script.",
+                    e,
+                    exc_info=True,
+                )
 
         insights_str = " ".join(research.key_insights[:2]) if research.key_insights else ""
         return (

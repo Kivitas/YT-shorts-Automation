@@ -401,7 +401,7 @@ def detect_facecam_rect(
             _counted(provider(path, max(1, samples))), detector, max(1, samples)
         )
     except Exception as exc:
-        logger.warning("Facecam auto-detect failed for %s: %s", path.name, exc)
+        logger.warning("Facecam auto-detect failed for %s: %s", path.name, exc, exc_info=True)
         return None
 
     # A run that decoded no frame at all (ffmpeg hiccup) is not a verdict about the video.

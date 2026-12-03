@@ -170,17 +170,17 @@ def classify_network_or_outage_error(exc: BaseException | str) -> dict[str, Any]
         try:
             status_code = int(exc.status_code)
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
     elif hasattr(exc, "code"):
         try:
             status_code = int(exc.code)
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
     elif hasattr(exc, "response") and hasattr(exc.response, "status_code"):
         try:
             status_code = int(exc.response.status_code)
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
     # 1. Rate limiting (429 or quota limit)
     if (

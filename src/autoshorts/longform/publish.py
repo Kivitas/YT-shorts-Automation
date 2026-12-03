@@ -361,6 +361,6 @@ def publish_longform(
                 Path(result.video_path).unlink(missing_ok=True)
                 logger.info("Purged uploaded longform master MP4: %s", result.video_path)
         except Exception as del_err:
-            logger.warning("Could not delete uploaded longform video: %s", del_err)
+            logger.warning("Could not delete uploaded longform video: %s", del_err, exc_info=True)
 
     return str(upload_result.url)

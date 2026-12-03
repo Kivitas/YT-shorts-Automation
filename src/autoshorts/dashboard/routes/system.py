@@ -182,7 +182,7 @@ def register_system(app: FastAPI, *, pipe: Any, state_mgr: Any) -> None:
                     f.write(chunk)
         except Exception as e:
             dest_path.unlink(missing_ok=True)
-            logger.error("Failed to save uploaded background file: %s", e)
+            logger.error("Failed to save uploaded background file: %s", e, exc_info=True)
             raise HTTPException(status_code=500, detail=f"Failed to save file: {e}") from e
 
         if too_large:

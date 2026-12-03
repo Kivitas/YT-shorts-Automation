@@ -250,7 +250,9 @@ def _loudness_normalise(audio: Path, work_dir: Path) -> Path:
         normalize_two_pass(Path(audio), dst, LOUDNESS_TARGET_LUFS)
     except Exception as exc:  # loudness is polish; never break the render over it
         logger.warning(
-            "Two-pass loudness normalisation failed; keeping unnormalised audio: %s", exc
+            "Two-pass loudness normalisation failed; keeping unnormalised audio: %s",
+            exc,
+            exc_info=True,
         )
         return Path(audio)
     return dst if dst.is_file() and dst.stat().st_size > 0 else Path(audio)
@@ -445,7 +447,7 @@ def _encode(
         try:
             proc.wait(timeout=10.0)
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
         Path(out_path).unlink(missing_ok=True)
         raise
     err = b"".join(stderr_chunks).decode("utf-8", "replace")

@@ -97,13 +97,13 @@ def _log_channel_profiles() -> None:
     try:
         from autoshorts.longform.wojak_web_research import build_format_profile
     except Exception as exc:
-        logger.warning("Channel research unavailable: %s", exc)
+        logger.warning("Channel research unavailable: %s", exc, exc_info=True)
         return
     for url in CHANNEL_PROFILE_URLS:
         try:
             profile = build_format_profile(url)
         except Exception as exc:
-            logger.warning("Channel research failed for %s: %s", url, exc)
+            logger.warning("Channel research failed for %s: %s", url, exc, exc_info=True)
             continue
         if profile is None:
             logger.info("No channel profile available for %s", url)
@@ -664,7 +664,9 @@ def run_wojak_pipeline(config: WojakPipelineConfig) -> WojakPipelineResult:
                     with Image.open(char_png_path) as c_file:
                         char_img = c_file.convert("RGBA")
         except Exception as c_exc:
-            logger.warning("Character resolution fallback for %s: %s", scene.country, c_exc)
+            logger.warning(
+                "Character resolution fallback for %s: %s", scene.country, c_exc, exc_info=True
+            )
         stage_secs["character"] += time.perf_counter() - _t_char
 
         # Stream raw bytes into FFmpeg pipe with smooth eased Ken-Burns camera breathing

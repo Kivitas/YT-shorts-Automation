@@ -111,7 +111,9 @@ class ParallelJobExecutor:
                     try:
                         on_complete(result)
                     except Exception as exc:
-                        logger.warning("on_complete callback failed for %s: %s", job_id, exc)
+                        logger.warning(
+                            "on_complete callback failed for %s: %s", job_id, exc, exc_info=True
+                        )
                 return result
             except Exception:
                 logger.exception("Parallel execution of job %s failed", job_id)
@@ -154,7 +156,7 @@ class ParallelJobExecutor:
         try:
             queued = self.state_manager.list_jobs(status=JobStatus.QUEUED)
         except Exception as exc:
-            logger.warning("Failed listing queued jobs: %s", exc)
+            logger.warning("Failed listing queued jobs: %s", exc, exc_info=True)
             return []
 
         submitted: list[str] = []

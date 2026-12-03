@@ -666,7 +666,7 @@ def get_wojak_background(
                 with Image.open(p) as img:
                     return _cover_crop(img.convert("RGB"), width, height)
             except Exception as exc:
-                logger.warning("Failed loading custom photo %s: %s", p, exc)
+                logger.warning("Failed loading custom photo %s: %s", p, exc, exc_info=True)
 
     # 2. Check assets/photos/<country_slug>/
     slug = country.strip().lower().replace(" ", "_")
@@ -684,7 +684,7 @@ def get_wojak_background(
                 with Image.open(chosen) as img:
                     return _cover_crop(img.convert("RGB"), width, height)
             except Exception as exc:
-                logger.warning("Failed loading photo %s: %s", chosen, exc)
+                logger.warning("Failed loading photo %s: %s", chosen, exc, exc_info=True)
 
     # 3. Procedural high-res photographic environment
     setting_norm = setting.strip().lower()

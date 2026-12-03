@@ -1203,7 +1203,9 @@ Respond ONLY with valid JSON. No markdown code fences, no extra text.
             estimated_duration=round(est_duration, 1),
         )
     except Exception as exc:
-        logger.warning("LLM script generation failed, falling back to procedural: %s", exc)
+        logger.warning(
+            "LLM script generation failed, falling back to procedural: %s", exc, exc_info=True
+        )
         return None
 
 

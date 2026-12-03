@@ -226,7 +226,10 @@ def decide_scene(
         return _decide(section_index, narration, total_sections, job_id)
     except Exception as err:
         logger.warning(
-            "Scene decision failed for section %s, using defaults: %s", section_index, err
+            "Scene decision failed for section %s, using defaults: %s",
+            section_index,
+            err,
+            exc_info=True,
         )
         reason = f"error: {err}"
         _record(job_id, "scene_theme", DEFAULT_THEME, reason, "default")

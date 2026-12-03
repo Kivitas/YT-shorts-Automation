@@ -420,7 +420,7 @@ def terminate_process_tree(proc: subprocess.Popen | int | None) -> None:
                     timeout=_KILL_TIMEOUT_SEC,
                 )
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
             if isinstance(proc, subprocess.Popen):
                 proc.kill()
             else:
@@ -438,7 +438,7 @@ def _reap(proc: subprocess.Popen) -> None:
             proc.kill()
             proc.wait(timeout=5.0)
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
 
 def run_command_with_cleanup(
@@ -1206,6 +1206,7 @@ class Downloader:
                     attempt,
                     total_attempts,
                     exc,
+                    exc_info=True,
                 )
                 _cleanup_temps()
                 dest.unlink(missing_ok=True)
@@ -1361,7 +1362,11 @@ class Downloader:
             except Exception as exc:
                 last_error = exc
                 logger.warning(
-                    "yt-dlp audio download attempt %d/%d failed: %s", attempt, self.max_retries, exc
+                    "yt-dlp audio download attempt %d/%d failed: %s",
+                    attempt,
+                    self.max_retries,
+                    exc,
+                    exc_info=True,
                 )
                 for f in dest.parent.glob(f".tmp_audio_{unique_token}_*"):
                     try:

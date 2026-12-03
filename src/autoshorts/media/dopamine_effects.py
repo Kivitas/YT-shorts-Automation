@@ -553,6 +553,7 @@ def pick_background_asset(
                 "Failed to auto-fetch background clips for category '%s': %s",
                 target_cat,
                 exc,
+                exc_info=True,
             )
 
     if not candidates:

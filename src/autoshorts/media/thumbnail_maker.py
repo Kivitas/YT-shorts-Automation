@@ -136,13 +136,15 @@ class ThumbnailMaker:
                     base_img = Image.open(thumb_tmp).convert("RGB")
                     thumb_tmp.unlink(missing_ok=True)
             except Exception as exc:
-                logger.warning("Could not extract video keyframe for thumbnail: %s", exc)
+                logger.warning(
+                    "Could not extract video keyframe for thumbnail: %s", exc, exc_info=True
+                )
 
         if base_img is None and base_image_path and Path(base_image_path).is_file():
             try:
                 base_img = Image.open(base_image_path).convert("RGB")
             except Exception as exc:
-                logger.warning("Could not open base image: %s", exc)
+                logger.warning("Could not open base image: %s", exc, exc_info=True)
 
         if base_img is None:
             # Generate vibrant dark backdrop

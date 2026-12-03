@@ -92,7 +92,9 @@ def synthesize_sections(
             words, duration = _edge(text, v, mp3, words_json, rate=LONGFORM_EDGE_RATE)
             path = mp3
         except Exception as edge_err:
-            logger.warning("Edge TTS failed for section %d (%s); trying Kokoro.", i, edge_err)
+            logger.warning(
+                "Edge TTS failed for section %d (%s); trying Kokoro.", i, edge_err, exc_info=True
+            )
             wav = work_dir / f"section_{i:02d}.wav"
             try:
                 words, duration = _kokoro(text, v, wav)

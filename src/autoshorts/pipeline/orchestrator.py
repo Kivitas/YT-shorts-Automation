@@ -108,7 +108,7 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
             try:
                 self.llm_provider = get_provider(settings=self.config)
             except Exception as e:
-                logger.warning("Could not initialize default LLM provider: %s", e)
+                logger.warning("Could not initialize default LLM provider: %s", e, exc_info=True)
 
         # Decider
         self.decider = decider or SemIfDecider(
@@ -153,6 +153,7 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
                 logger.warning(
                     "YouTube API uploader initialization deferred or failed: %s. Using LocalExportUploader fallback.",
                     e,
+                    exc_info=True,
                 )
                 self.uploader = LocalExportUploader()
 
@@ -179,7 +180,7 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
                     "Reconciled %d stranded job(s) from prior session to FAILED.", reconciled
                 )
         except Exception as r_err:
-            logger.warning("Failed to reconcile stranded jobs on startup: %s", r_err)
+            logger.warning("Failed to reconcile stranded jobs on startup: %s", r_err, exc_info=True)
 
     # -------------------------------------------------------------------------
     # Public Ingestion API
@@ -435,7 +436,9 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
             job.error_message = str(err)
             self.state_manager.save_job(job)
         except Exception as save_err:  # pragma: no cover - best effort, original error wins
-            logger.warning("Job %s: could not persist failure state: %s", job.id, save_err)
+            logger.warning(
+                "Job %s: could not persist failure state: %s", job.id, save_err, exc_info=True
+            )
 
     def _resume_status_for(self, job: Job) -> JobStatus | None:
         """Choose the earliest stage whose inputs still exist after a failure.
@@ -542,7 +545,9 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
                     chyron_text=chyron_text,
                 )
             except Exception as err:
-                logger.warning("Batch processing encountered error on job %s: %s", j.id, err)
+                logger.warning(
+                    "Batch processing encountered error on job %s: %s", j.id, err, exc_info=True
+                )
                 return self.state_manager.get_job(j.id) or j
 
         if len(jobs) > 1 and getattr(self, "concurrency", 1) > 1:

@@ -104,7 +104,7 @@ def load_audio_as_mono_48k(path: Path) -> np.ndarray:
                     raw = raw.reshape(-1, nch).mean(axis=1)
                 return raw
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
     # Use ffmpeg to convert to raw PCM float32 or 16-bit
     ffmpeg_bin = get_ffmpeg_path()
@@ -128,7 +128,7 @@ def load_audio_as_mono_48k(path: Path) -> np.ndarray:
         proc = subprocess.run(cmd, capture_output=True, check=True)
         return np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / _MAX_INT16
     except Exception as exc:
-        logger.warning("ffmpeg audio decode failed for %s: %s", path, exc)
+        logger.warning("ffmpeg audio decode failed for %s: %s", path, exc, exc_info=True)
         return np.zeros(0, dtype=np.float32)
 
 
@@ -877,7 +877,10 @@ def get_or_create_bgm(
                         return dst_wav
                 except Exception as exc:
                     logger.warning(
-                        "Failed to loop asset BGM %s: %s; falling back to synthesis", candidate, exc
+                        "Failed to loop asset BGM %s: %s; falling back to synthesis",
+                        candidate,
+                        exc,
+                        exc_info=True,
                     )
 
     # Deterministic procedural synthesis fallback
@@ -1021,13 +1024,18 @@ def synthesize_meme_narration(
             _write_wav(wav_path, arr)
         except Exception as edge_err:
             logger.warning(
-                "Edge TTS failed for segment %d (%s); attempting Kokoro fallback.", i, edge_err
+                "Edge TTS failed for segment %d (%s); attempting Kokoro fallback.",
+                i,
+                edge_err,
+                exc_info=True,
             )
             try:
                 words, duration = _kokoro_tts(text, chosen_voice, wav_path)
             except Exception as kokoro_err:
                 logger.warning(
-                    "Kokoro fallback failed (%s); generating procedural speech dummy.", kokoro_err
+                    "Kokoro fallback failed (%s); generating procedural speech dummy.",
+                    kokoro_err,
+                    exc_info=True,
                 )
                 words, duration = _procedural_mock_tts(text, wav_path)
 
@@ -1184,7 +1192,9 @@ def assemble_meme_audio(
         if mastered_path.is_file() and mastered_path.stat().st_size > 0:
             return mastered_path
     except Exception as exc:
-        logger.warning("Two-pass loudness mastering failed (%s); keeping unmastered mix.", exc)
+        logger.warning(
+            "Two-pass loudness mastering failed (%s); keeping unmastered mix.", exc, exc_info=True
+        )
 
     return unmastered_path
 

@@ -198,15 +198,14 @@ class MetadataFetcher:
                 "yt-dlp metadata extraction failed for %s (%s). Attempting oEmbed fallback.",
                 canonical_url,
                 exc,
+                exc_info=True,
             )
 
         try:
             return self._fetch_via_oembed(canonical_url, vid)
         except Exception as oembed_exc:
             logger.error(
-                "oEmbed fallback also failed for %s: %s",
-                canonical_url,
-                oembed_exc,
+                "oEmbed fallback also failed for %s: %s", canonical_url, oembed_exc, exc_info=True
             )
             raise MetadataFetchError(
                 f"Failed to fetch metadata for '{url}'. "

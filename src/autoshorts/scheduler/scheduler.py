@@ -104,7 +104,7 @@ class SpreadScheduler:
             try:
                 self.config.upload = self.settings.upload
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         self.slot_generator = SlotGenerator(
             config=self.config,
@@ -621,7 +621,10 @@ class SpreadScheduler:
                     )
             except Exception as verify_err:
                 logger.warning(
-                    "Verification raised after upload of %s: %s", result.video_id, verify_err
+                    "Verification raised after upload of %s: %s",
+                    result.video_id,
+                    verify_err,
+                    exc_info=True,
                 )
                 verified = False
                 result.verification_note = f"Upload succeeded but verification failed: {verify_err}"
@@ -708,7 +711,8 @@ class SpreadScheduler:
                     logger.info(f"Post-upload cleanup completed for job {job_id}.")
                 except Exception as c_err:
                     logger.warning(
-                        f"Post-upload cleanup encountered error for job {job_id}: {c_err}"
+                        f"Post-upload cleanup encountered error for job {job_id}: {c_err}",
+                        exc_info=True,
                     )
 
             logger.info(f"Successfully uploaded and verified job {job_id} as {result.video_id}.")
@@ -734,5 +738,5 @@ class SpreadScheduler:
                 job.status = JobStatus.FAILED
                 job.error_message = str(e)
                 self.state_manager.save_job(job)
-            logger.error(f"Failed to upload scheduled slot for job {job_id}: {e}")
+            logger.error(f"Failed to upload scheduled slot for job {job_id}: {e}", exc_info=True)
             raise

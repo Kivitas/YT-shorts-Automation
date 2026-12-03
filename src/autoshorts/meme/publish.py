@@ -134,7 +134,9 @@ def publish_meme_video(
             _record_meme_upload()
             return youtube_url
         except Exception as e:
-            logger.warning("YouTube API upload failed, falling back to local export: %s", e)
+            logger.warning(
+                "YouTube API upload failed, falling back to local export: %s", e, exc_info=True
+            )
             from autoshorts.uploader.local_exporter import LocalExportUploader
 
             uploader = LocalExportUploader()

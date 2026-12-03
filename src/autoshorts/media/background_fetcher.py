@@ -167,7 +167,7 @@ def download_clip_with_ytdlp(
         if ffmpeg_bin:
             cmd.extend(["--ffmpeg-location", ffmpeg_bin])
     except Exception:
-        pass
+        logger.debug("Ignored error", exc_info=True)
 
     # Download beside the target under a temp name and only publish a validated file, so a
     # timeout, crash or truncated download can never be cached as a good background.
@@ -245,7 +245,7 @@ def download_clip_with_ytdlp(
         _cleanup()
         return None
     except Exception as exc:
-        logger.warning("Error invoking yt-dlp for %s: %s", url, exc)
+        logger.warning("Error invoking yt-dlp for %s: %s", url, exc, exc_info=True)
         _cleanup()
         return None
 

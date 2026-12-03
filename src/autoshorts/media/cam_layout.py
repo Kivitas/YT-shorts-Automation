@@ -257,7 +257,9 @@ def resolve_cam_layout(
                 logger.info("cam_layout: gameplay panel excludes the facecam: %s", gameplay_rect)
         return replace(spec, cam_source="crop", cam_rect=rect, gameplay_rect=gameplay_rect)
     except Exception as exc:  # never crash a render over layout resolution
-        logger.warning("cam_gameplay resolution failed (%s); using split layout.", exc)
+        logger.warning(
+            "cam_gameplay resolution failed (%s); using split layout.", exc, exc_info=True
+        )
         return None
 
 

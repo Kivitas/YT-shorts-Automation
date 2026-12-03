@@ -810,7 +810,7 @@ def list_workflow_snapshots(work_dir: Path | str) -> list[dict[str, Any]]:
                 data["file_path"] = str(path.resolve())
                 snapshots.append(data)
         except Exception as exc:
-            logger.warning("Failed to parse snapshot file %s: %s", path, exc)
+            logger.warning("Failed to parse snapshot file %s: %s", path, exc, exc_info=True)
 
     # Sort descending by creation timestamp
     snapshots.sort(

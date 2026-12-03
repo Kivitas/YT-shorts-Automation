@@ -187,7 +187,7 @@ def check_delivery(video_path: Path | str, platform: str = "shorts") -> dict[str
             issues = [str(reason)]
         return {"ok": ok, "issues": issues, "raw": doc}
     except Exception as exc:  # informational check: never let it break the pipeline
-        logger.warning("ffmpeg delivery check failed for %s: %s", video_path, exc)
+        logger.warning("ffmpeg delivery check failed for %s: %s", video_path, exc, exc_info=True)
         return _failure(f"delivery check could not run: {exc}")
 
 
@@ -219,7 +219,7 @@ def detect_black_bars(
         doc["ok"] = result.returncode == 0
         return doc
     except Exception as exc:
-        logger.warning("cropdetect failed for %s: %s", video_path, exc)
+        logger.warning("cropdetect failed for %s: %s", video_path, exc, exc_info=True)
         return {"ok": False, "crop": None, "error": str(exc), "raw": {}}
 
 
@@ -244,7 +244,7 @@ def detect_scenes_and_highlights(
         doc["ok"] = result.returncode == 0
         return doc
     except Exception as exc:
-        logger.warning("scenes detection failed for %s: %s", video_path, exc)
+        logger.warning("scenes detection failed for %s: %s", video_path, exc, exc_info=True)
         return {"ok": False, "scenes": [], "highlights": [], "error": str(exc), "raw": {}}
 
 
@@ -271,7 +271,7 @@ def detect_speech_silences(video_path: Path | str, threshold_db: float = -38.0) 
         doc["ok"] = result.returncode == 0
         return doc
     except Exception as exc:
-        logger.warning("silence detection failed for %s: %s", video_path, exc)
+        logger.warning("silence detection failed for %s: %s", video_path, exc, exc_info=True)
         return {"ok": False, "silences": [], "keeps": [], "error": str(exc), "raw": {}}
 
 

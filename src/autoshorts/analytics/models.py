@@ -6,11 +6,14 @@ breakdowns (layout, caption style, background), and actionable Winning Recipes.
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
+
+logger = logging.getLogger(__name__)
 
 
 class AnalyticsSnapshot(BaseModel):
@@ -69,7 +72,7 @@ class VideoAnalyticsRecord(BaseModel):
                     self.velocity_views_per_hour = round((last.views - prev.views) / hours, 2)
                     return self
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         # 2. Elapsed time since published_at
         if self.published_at:
@@ -85,7 +88,7 @@ class VideoAnalyticsRecord(BaseModel):
                 if elapsed >= 0.05:
                     self.velocity_views_per_hour = round(self.views / elapsed, 2)
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         return self
 

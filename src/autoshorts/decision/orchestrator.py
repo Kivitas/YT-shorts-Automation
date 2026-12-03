@@ -224,7 +224,7 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | list[Any] | None:
         if isinstance(parsed, (dict, list)):
             return parsed
     except Exception:
-        pass
+        logger.debug("Ignored error", exc_info=True)
     # Try locating outermost { ... }
     first_brace = cleaned.find("{")
     last_brace = cleaned.rfind("}")
@@ -234,7 +234,7 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | list[Any] | None:
             if isinstance(parsed, dict):
                 return parsed
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
     return None
 
 
@@ -621,7 +621,7 @@ class BatchDecisionCoalescer:
                         reason = f"SemIf binary score: P(Accept)={score:.3f}"
                         source = "llm"
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
 
                 bg = _heuristic_background_style(cand.text)
                 hook = _format_hook_fallback(cand.text)
@@ -832,7 +832,11 @@ class SemIfDecider(Decider):
                         llm_decisions_by_orig_idx[orig_idx] = meta
                         self._cache_window_meta(active_job_id, candidates[orig_idx], meta)
             except Exception as e:
-                logger.warning("Consolidated LLM scoring failed, falling back to heuristics: %s", e)
+                logger.warning(
+                    "Consolidated LLM scoring failed, falling back to heuristics: %s",
+                    e,
+                    exc_info=True,
+                )
 
         for idx, cand in enumerate(candidates):
             if idx in llm_decisions_by_orig_idx:
@@ -956,6 +960,7 @@ class SemIfDecider(Decider):
                         cand.start,
                         cand.end,
                         e,
+                        exc_info=True,
                     )
                     score = _heuristic_window_score(cand.text, cand.duration)
                     reason = f"Heuristic fallback: {score:.3f}"
@@ -1015,7 +1020,7 @@ class SemIfDecider(Decider):
                 prompt = build_semif_prompt(question, options, context=context)
                 scores_by_letter = self.provider.score_options(prompt, options)
             except Exception as e:
-                logger.warning("Multi-candidate SemIf scoring failed: %s", e)
+                logger.warning("Multi-candidate SemIf scoring failed: %s", e, exc_info=True)
         else:
             logger.info("Multi-candidate fallback: no LLM provider, heuristic scores for batch")
 
@@ -1121,7 +1126,7 @@ class SemIfDecider(Decider):
             try:
                 candidates = active_prior.apply(candidates)
             except Exception as err:  # advisory signal: a prior bug must never block selection
-                logger.warning("Performance prior skipped: %s", err)
+                logger.warning("Performance prior skipped: %s", err, exc_info=True)
                 active_prior = None
 
         chosen_candidates = select_non_overlapping_candidates(candidates, count=count)
@@ -1145,7 +1150,9 @@ class SemIfDecider(Decider):
                             self._cache_window_meta(active_job_id, c, batch_meta[idx])
                 except Exception as e:
                     logger.warning(
-                        "Consolidated metadata evaluation failed for uncached clip(s): %s", e
+                        "Consolidated metadata evaluation failed for uncached clip(s): %s",
+                        e,
+                        exc_info=True,
                     )
 
         from autoshorts.decider.records import DecisionRecord, record_decision
@@ -1282,7 +1289,7 @@ class SemIfDecider(Decider):
                         action_key,
                     )
             except Exception as e:
-                logger.warning("Decider failed evaluating '%s': %s", action_key, e)
+                logger.warning("Decider failed evaluating '%s': %s", action_key, e, exc_info=True)
                 source = "heuristic"
                 chosen_letter = self._heuristic_action_fallback(action_key, context)
         else:
@@ -1369,7 +1376,7 @@ class SemIfDecider(Decider):
                     title = f"{title[:50].rsplit(' ', 1)[0]} #Shorts"
                 return title
             except Exception as e:
-                logger.warning("Generative title failed: %s", e)
+                logger.warning("Generative title failed: %s", e, exc_info=True)
 
         # Rule-based fallback title
         return _format_title_fallback(transcript_text)
@@ -1433,7 +1440,7 @@ class SemIfDecider(Decider):
                     return hook
                 logger.info("Hook fallback: LLM returned an empty hook, using excerpt text")
             except Exception as e:
-                logger.warning("Generative hook failed: %s", e)
+                logger.warning("Generative hook failed: %s", e, exc_info=True)
         else:
             logger.info("Hook fallback: no LLM provider, using excerpt text as hook")
 
@@ -1456,7 +1463,7 @@ class SemIfDecider(Decider):
                 if desc:
                     return desc
             except Exception as e:
-                logger.warning("Generative description failed: %s", e)
+                logger.warning("Generative description failed: %s", e, exc_info=True)
 
         # Fallback: clean first 2 sentences
         sentences = re.split(r"(?<=[.?!])\s+", transcript_text.strip())
@@ -1475,6 +1482,6 @@ class SemIfDecider(Decider):
                 if tags and "#" in tags:
                     return tags
             except Exception as e:
-                logger.warning("Generative hashtags failed: %s", e)
+                logger.warning("Generative hashtags failed: %s", e, exc_info=True)
 
         return "#Shorts #Viral #Podcasts #Education"

@@ -113,7 +113,9 @@ class LayaRhythmEngine:
             samples, sr = self._read_wav_file(path)
             return self.extract_beats_from_samples(samples, sample_rate=sr)
         except Exception as e:
-            logger.warning("Failed to decode WAV file %s: %s. Using default rhythm.", path, e)
+            logger.warning(
+                "Failed to decode WAV file %s: %s. Using default rhythm.", path, e, exc_info=True
+            )
             return self._create_synthetic_grid(self.default_bpm, 60.0, confidence=0.30)
 
     def extract_beats_from_samples(

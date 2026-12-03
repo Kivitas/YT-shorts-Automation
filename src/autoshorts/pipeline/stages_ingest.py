@@ -394,7 +394,7 @@ class IngestMixin:
                     if has_varkw or k in s_sig.parameters:
                         slicer_kwargs[k] = v
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
             candidates = slicer_fn(**slicer_kwargs)
 

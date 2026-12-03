@@ -307,7 +307,7 @@ class FasterWhisperTranscriber:
 
                     has_cuda = torch.cuda.is_available()
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
             device = "cuda" if has_cuda else "cpu"
 
         if compute_type is None:
@@ -476,7 +476,7 @@ def detect_encoder_pixel_format(
         if proc.returncode == 0:
             return "yuv420p"
     except Exception:
-        pass
+        logger.debug("Ignored error", exc_info=True)
 
     # If yuv420p fails, test nv12 (widely required/preferred by Intel QSV & NVIDIA NVENC)
     cmd_nv12 = [
@@ -502,7 +502,7 @@ def detect_encoder_pixel_format(
         if proc.returncode == 0:
             return "nv12"
     except Exception:
-        pass
+        logger.debug("Ignored error", exc_info=True)
 
     return "yuv420p"
 

@@ -371,7 +371,13 @@ def quarantine_revoked_oauth_token(token_path: Path | str) -> Path | None:
         )
         return backup_path
     except Exception as e:
-        logger.error("Failed to quarantine revoked OAuth token %s to %s: %s", p, backup_path, e)
+        logger.error(
+            "Failed to quarantine revoked OAuth token %s to %s: %s",
+            p,
+            backup_path,
+            e,
+            exc_info=True,
+        )
         try:
             import shutil
 
@@ -552,7 +558,7 @@ def audit_all_credentials(config: Any) -> dict[str, CredentialHealthReport]:
                         if exp_dt < datetime.now(UTC):
                             expired = True
                     except Exception:
-                        pass
+                        logger.debug("Ignored error", exc_info=True)
 
                 if not has_token:
                     reports["youtube_oauth"] = CredentialHealthReport(

@@ -235,6 +235,7 @@ class BaseLLMProvider(ABC, LLMProvider):
                     self.name,
                     redact(str(exc)),
                     current_delay,
+                    exc_info=True,
                 )
                 time.sleep(current_delay)
                 current_delay *= backoff_multiplier

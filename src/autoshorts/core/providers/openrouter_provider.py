@@ -283,7 +283,7 @@ class OpenRouterProvider(BaseLLMProvider):
                         dist[k] = 1.0 - (0.05 * (len(allowed_keys) - 1))
                         return dist
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
         # Reply arrived but named no valid option: uniform distribution
         return {k: 1.0 / len(allowed_keys) for k in allowed_keys}

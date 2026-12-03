@@ -110,7 +110,7 @@ class AnalyticsEngine:
 
                     atomic_write(self.token_path, creds.to_json(), encoding="utf-8")
                 except Exception as e:
-                    logger.warning(f"Could not refresh token.json: {e}")
+                    logger.warning(f"Could not refresh token.json: {e}", exc_info=True)
                     return None
             return creds if (creds and creds.valid) else None
         except Exception as e:
@@ -201,7 +201,9 @@ class AnalyticsEngine:
                     try:
                         self.quota_tracker.record_general(1)
                     except Exception as q_err:
-                        logger.warning(f"Failed to record general quota spend: {q_err}")
+                        logger.warning(
+                            f"Failed to record general quota spend: {q_err}", exc_info=True
+                        )
 
                 for item in resp.get("items", []):
                     vid = item.get("id")
@@ -230,7 +232,9 @@ class AnalyticsEngine:
                         e,
                     )
                     break
-                logger.warning(f"YouTube Data API batch fetch failed for {batch[:3]}...: {e}")
+                logger.warning(
+                    f"YouTube Data API batch fetch failed for {batch[:3]}...: {e}", exc_info=True
+                )
 
         return results
 
@@ -577,7 +581,7 @@ class AnalyticsEngine:
                     if isinstance(loaded_h, list):
                         history_snapshots = loaded_h
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
 
             if history_snapshots and len(history_snapshots) >= 1:
                 last_snap = history_snapshots[-1]
@@ -588,7 +592,7 @@ class AnalyticsEngine:
                     if delta_hours >= 0.02 and views >= prev_views:
                         velocity = round((views - prev_views) / delta_hours, 2)
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
 
             # 2. Fall back to publish time elapsed hours if velocity still 0.0
             if velocity <= 0.0 and views > 0:
@@ -604,7 +608,7 @@ class AnalyticsEngine:
                         if elapsed_hours >= 0.05:
                             velocity = round(views / elapsed_hours, 2)
                     except Exception:
-                        pass
+                        logger.debug("Ignored error", exc_info=True)
 
             record = VideoAnalyticsRecord(
                 video_id=vid,
@@ -851,7 +855,7 @@ class AnalyticsEngine:
             try:
                 res.append(VideoAnalyticsRecord.model_validate(r))
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
         return res
 
     def sync_all(self, force: bool = False) -> dict[str, Any]:

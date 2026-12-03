@@ -823,7 +823,7 @@ class RaeaBackend:
             if proc.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
                 os.replace(tmp, video)
         except Exception as exc:  # keep raea's own file
-            logger.warning("raea: AAC remux skipped (%s)", exc)
+            logger.warning("raea: AAC remux skipped (%s)", exc, exc_info=True)
         finally:
             tmp.unlink(missing_ok=True)
 

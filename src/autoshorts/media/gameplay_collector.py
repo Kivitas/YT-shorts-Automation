@@ -127,7 +127,7 @@ def load_manifest(category: str, assets_dir: Path | None = None) -> dict[str, An
             data.setdefault("category", clean_cat)
             return data
     except Exception as exc:
-        logger.warning("Failed to parse manifest at %s: %s", manifest_path, exc)
+        logger.warning("Failed to parse manifest at %s: %s", manifest_path, exc, exc_info=True)
 
     return default_structure
 
@@ -325,7 +325,7 @@ def search_category_videos(
         logger.warning("yt-dlp search timed out after %.1fs for query '%s'", timeout_sec, query)
         return []
     except Exception as exc:
-        logger.warning("Error running yt-dlp search: %s", exc)
+        logger.warning("Error running yt-dlp search: %s", exc, exc_info=True)
         return []
 
     candidates: list[dict[str, Any]] = []
@@ -520,7 +520,7 @@ def download_source_video(
         _cleanup()
         return None
     except Exception as exc:
-        logger.warning("Error downloading video %s: %s", url, exc)
+        logger.warning("Error downloading video %s: %s", url, exc, exc_info=True)
         _cleanup()
         return None
 
@@ -698,7 +698,9 @@ def cut_video_segments(
                     if tmp_dest.is_file():
                         tmp_dest.unlink(missing_ok=True)
             except Exception as exc:
-                logger.warning("FFmpeg re-encode failed for segment %d: %s", seg_idx, exc)
+                logger.warning(
+                    "FFmpeg re-encode failed for segment %d: %s", seg_idx, exc, exc_info=True
+                )
                 if tmp_dest.is_file():
                     tmp_dest.unlink(missing_ok=True)
 
@@ -952,7 +954,9 @@ def collect_gameplay(
             )
             results[clean_cat] = res
         except Exception as exc:
-            logger.error("Error collecting gameplay for category '%s': %s", clean_cat, exc)
+            logger.error(
+                "Error collecting gameplay for category '%s': %s", clean_cat, exc, exc_info=True
+            )
             results[clean_cat] = {
                 "category": clean_cat,
                 "error": str(exc),
@@ -994,7 +998,7 @@ def get_categories_summary(assets_dir: Path | None = None) -> list[dict[str, Any
                     len(data.get("clips", [])) if isinstance(data, dict) else len(data)
                 )
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         summary.append(
             {

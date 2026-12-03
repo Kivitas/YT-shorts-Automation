@@ -241,7 +241,7 @@ class UploadMixin:
                         if v is not None and (has_varkw or k in sig.parameters):
                             kwargs[k] = v
                 except Exception:
-                    pass
+                    logger.debug("Ignored error", exc_info=True)
 
                 result = use_uploader.upload(**kwargs)
             except Exception as up_err:
@@ -302,7 +302,10 @@ class UploadMixin:
                     )
             except Exception as verify_err:
                 logger.warning(
-                    "Verification raised after upload of %s: %s", result.video_id, verify_err
+                    "Verification raised after upload of %s: %s",
+                    result.video_id,
+                    verify_err,
+                    exc_info=True,
                 )
                 verified = False
                 result.verification_note = f"Upload succeeded but verification failed: {verify_err}"
@@ -368,7 +371,10 @@ class UploadMixin:
                     logger.info("Job %s: Post-upload cleanup completed.", job.id)
                 except Exception as c_err:
                     logger.warning(
-                        "Job %s: Post-upload cleanup encountered error: %s", job.id, c_err
+                        "Job %s: Post-upload cleanup encountered error: %s",
+                        job.id,
+                        c_err,
+                        exc_info=True,
                     )
 
             return result
@@ -453,7 +459,7 @@ class UploadMixin:
             try:
                 target_time = datetime.fromisoformat(pub_at)
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         try:
             s_sig = inspect.signature(self.scheduler.enqueue)

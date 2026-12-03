@@ -86,7 +86,7 @@ def get_ffmpeg_path() -> str:
         if exe and Path(exe).is_file():
             return str(exe)
     except Exception:
-        pass
+        logger.debug("Ignored error", exc_info=True)
     resolved = shutil.which("ffmpeg")
     if resolved:
         return resolved

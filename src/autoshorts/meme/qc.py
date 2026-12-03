@@ -215,7 +215,7 @@ class MemeQC:
                     dur = float(info.get("format", {}).get("duration", 0.0))
                     outcome.metrics["video_duration"] = dur
         except Exception as probe_err:
-            logger.warning("ffprobe check skipped or failed: %s", probe_err)
+            logger.warning("ffprobe check skipped or failed: %s", probe_err, exc_info=True)
 
         if thumbnail_path is not None:
             thumb = Path(thumbnail_path)

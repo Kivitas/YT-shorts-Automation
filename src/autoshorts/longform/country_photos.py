@@ -460,5 +460,5 @@ def pick_photo(country: str, seed: int | str, *, root: Path | None = None) -> Pa
         index = int.from_bytes(digest[:8], "big") % len(usable)
         return (base / usable[index]["filename"]).resolve()
     except Exception as exc:  # render path: never propagate
-        _log.warning("country_photos: pick_photo failed for %r: %s", country, exc)
+        _log.warning("country_photos: pick_photo failed for %r: %s", country, exc, exc_info=True)
         return None

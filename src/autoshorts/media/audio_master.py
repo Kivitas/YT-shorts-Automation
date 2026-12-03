@@ -141,7 +141,7 @@ def _measure_loudness_uncached(
             return {}  # silent input reports -inf; a measured filter would be invalid
         return values
     except Exception as exc:  # measurement is advisory: never raise
-        logger.warning("loudness measurement failed for %s: %s", path, exc)
+        logger.warning("loudness measurement failed for %s: %s", path, exc, exc_info=True)
         return {}
 
 
@@ -270,7 +270,9 @@ def normalize_two_pass(
         os.replace(tmp, dst)
         return dst
     except Exception as exc:  # loudness is polish: keep the original rather than fail the job
-        logger.warning("audio normalisation failed for %s; keeping original audio: %s", src, exc)
+        logger.warning(
+            "audio normalisation failed for %s; keeping original audio: %s", src, exc, exc_info=True
+        )
         try:
             return _keep_original(src, dst)
         except OSError as copy_exc:

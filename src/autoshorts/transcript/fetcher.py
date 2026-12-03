@@ -218,7 +218,7 @@ class TranscriptFetcher:
                 )
                 return segments
         except Exception as exc:
-            logger.warning("yt-dlp subtitle fallback failed for %s (%s).", vid, exc)
+            logger.warning("yt-dlp subtitle fallback failed for %s (%s).", vid, exc, exc_info=True)
 
         # 3. No captions available: Signal NO_CAPTIONS
         logger.warning(
@@ -269,21 +269,21 @@ class TranscriptFetcher:
         try:
             chosen_transcript = transcript_list.find_manually_created_transcript(self.languages)
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
         # Priority 2: Auto-generated transcript in preferred languages
         if chosen_transcript is None:
             try:
                 chosen_transcript = transcript_list.find_generated_transcript(self.languages)
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         # Priority 3: Any transcript in preferred languages
         if chosen_transcript is None:
             try:
                 chosen_transcript = transcript_list.find_transcript(self.languages)
             except Exception:
-                pass
+                logger.debug("Ignored error", exc_info=True)
 
         # Priority 4: First available manual or auto transcript
         if chosen_transcript is None:

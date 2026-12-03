@@ -89,7 +89,7 @@ class InfoResearcherAgent:
                 projected_views=500_000,
             )
         except Exception as exc:
-            logger.warning("ResearchBrief generation fallback due to error: %s", exc)
+            logger.warning("ResearchBrief generation fallback due to error: %s", exc, exc_info=True)
             return self._build_resilient_fallback(norm_niche, clean_topic)
 
     def _build_resilient_fallback(self, niche: str, topic: str) -> ResearchIntel:

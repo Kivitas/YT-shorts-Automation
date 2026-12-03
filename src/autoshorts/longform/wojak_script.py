@@ -625,5 +625,6 @@ def build_wojak_script(
             "LLM Wojak script generation failed (%s); using curated procedural script for '%s'.",
             exc,
             topic,
+            exc_info=True,
         )
         return procedural_fallback

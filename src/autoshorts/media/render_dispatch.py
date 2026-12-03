@@ -264,7 +264,7 @@ def load_raea_backend(settings: Any = None) -> RenderBackend | None:
     try:
         return RaeaBackend(getattr(settings, "raea", None))
     except Exception as exc:
-        logger.warning("raea backend could not be constructed: %s", exc)
+        logger.warning("raea backend could not be constructed: %s", exc, exc_info=True)
         return None
 
 
@@ -372,7 +372,11 @@ def render_with_fallback(
         except Exception as exc:
             available = False
             logger.warning(
-                "Render %s: %s availability check failed: %s", request.job_id, candidate.value, exc
+                "Render %s: %s availability check failed: %s",
+                request.job_id,
+                candidate.value,
+                exc,
+                exc_info=True,
             )
         if not available:
             attempts.append((candidate, "unavailable: backend not ready on this machine"))
@@ -400,7 +404,9 @@ def render_with_fallback(
             continue
         except Exception as exc:  # every failure falls through to the next method
             attempts.append((candidate, f"failed: {exc}"))
-            logger.warning("Render %s: %s failed: %s", request.job_id, candidate.value, exc)
+            logger.warning(
+                "Render %s: %s failed: %s", request.job_id, candidate.value, exc, exc_info=True
+            )
             _cleanup_attempt(attempt_request, tmp, existed_before, captioned_existed)
             continue
         attempts.append((candidate, None))

@@ -216,14 +216,14 @@ def render_meme(
             )
             logger.info("Published meme video: %s", youtube_url)
         except Exception as pub_err:
-            logger.error("Publishing meme video failed: %s", pub_err)
+            logger.error("Publishing meme video failed: %s", pub_err, exc_info=True)
 
     # 9. Cleanup temporary raw frames if requested
     if cleanup_frames and frames_dir.exists():
         try:
             shutil.rmtree(frames_dir, ignore_errors=True)
         except Exception:
-            pass
+            logger.debug("Ignored error", exc_info=True)
 
     return MemeResult(
         script=script,

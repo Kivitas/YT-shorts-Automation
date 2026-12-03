@@ -1104,7 +1104,7 @@ def assemble_shorts_audio(
         bgm_data = generate_procedural_wojak_bgm(total_duration, sr=master_sr, mood=bgm_mood)
         _write_wav(bgm_path, bgm_data, master_sr)
     except Exception as exc:
-        logger.warning("Procedural genre BGM generation fallback: %s", exc)
+        logger.warning("Procedural genre BGM generation fallback: %s", exc, exc_info=True)
         synth_bouncy_meme_bgm(bgm_path, duration=total_duration)
 
     with wave.open(str(bgm_path), "rb") as w:
@@ -1152,7 +1152,7 @@ def assemble_shorts_audio(
                     if sfx_start < total_samples and sfx_len > 0:
                         mix_buf[sfx_start : sfx_start + sfx_len] += 0.85 * sfx_raw[:sfx_len]
                 except Exception as exc:
-                    logger.warning("Could not mix SFX %s: %s", cue, exc)
+                    logger.warning("Could not mix SFX %s: %s", cue, exc, exc_info=True)
 
         current_time += seg.duration
 
@@ -1170,7 +1170,7 @@ def assemble_shorts_audio(
     try:
         normalize_two_pass(raw_path, out_path, target_lufs=-14.0, true_peak_db=-1.0)
     except Exception as norm_err:
-        logger.warning("Shorts audio loudness normalization fallback: %s", norm_err)
+        logger.warning("Shorts audio loudness normalization fallback: %s", norm_err, exc_info=True)
         return raw_path
     return out_path
 
@@ -1746,7 +1746,9 @@ def render_wojak_shorts_video(
             subprocess.run(comp_cmd, check=True, timeout=120)
             pipe_target.unlink(missing_ok=True)
         except Exception as r_err:
-            logger.warning("Remotion overlay compositing failed (%s); using base video", r_err)
+            logger.warning(
+                "Remotion overlay compositing failed (%s); using base video", r_err, exc_info=True
+            )
             if pipe_target != video_out and pipe_target.is_file():
                 pipe_target.replace(video_out)
 

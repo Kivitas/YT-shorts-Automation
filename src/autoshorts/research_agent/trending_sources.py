@@ -845,6 +845,7 @@ def fetch_via_official_youtube_api(
             type(e).__name__,
             report.status,
             report.message,
+            exc_info=True,
         )
         return _build_result(
             [],
