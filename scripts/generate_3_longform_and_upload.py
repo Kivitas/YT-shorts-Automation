@@ -1,4 +1,4 @@
-"""Script to generate 3 long-form videos with 20 viral hashtags and upload them to YouTube."""
+"""Script to generate 3 long-form videos with 3-5 topic-relevant hashtags and upload them to YouTube."""
 
 import logging
 import sys
@@ -18,28 +18,12 @@ from autoshorts.longform.publish import publish_longform
 from autoshorts.longform.render import render_script
 from autoshorts.longform.script import build_script
 
-VIRAL_20_HASHTAGS = [
-    "viral",
-    "trending",
-    "fyp",
-    "foryou",
-    "explore",
-    "youtube",
-    "shorts",
-    "reels",
-    "tiktok",
-    "motivation",
-    "money",
-    "success",
-    "algorithm",
-    "gaming",
-    "mindset",
-    "growth",
-    "podcast",
-    "entertainment",
-    "comedy",
-    "life",
-]
+# 3-5 relevant hashtags per topic (generic viral tag lists hurt discovery and break the 3-5 rule).
+TOPIC_HASHTAGS = {
+    "finance": ["finance", "investing", "money", "personalfinance"],
+    "science": ["science", "facts", "learning", "explained"],
+    "motivation": ["motivation", "mindset", "discipline", "selfimprovement"],
+}
 
 TOPICS = [
     ("finance", "finance"),
@@ -53,15 +37,16 @@ def run():
     state_manager = StateManager()
 
     results = []
-    hashtags_block = " ".join(f"#{t}" for t in VIRAL_20_HASHTAGS)
 
     for i, (topic, genre) in enumerate(TOPICS, 1):
+        hashtags = TOPIC_HASHTAGS[topic]
+        hashtags_block = " ".join(f"#{t}" for t in hashtags)
         logger.info(f"=== Starting Video {i}/3: Topic '{topic}' (Genre: {genre}) ===")
         print(f"\n[Video {i}/3] Generating script for {topic}...", flush=True)
 
         # 1. Build the script (~1.0 minute target duration)
         script = build_script(topic, minutes=1.0, provider="api", config=config, genre=genre)
-        script.hashtags = list(VIRAL_20_HASHTAGS)
+        script.hashtags = list(hashtags)
         logger.info(f"Script ready: '{script.title}' ({len(script.sections)} sections)")
 
         # 2. Render narration, visual frames, audio mixing, and thumbnail
@@ -71,7 +56,7 @@ def run():
             config=config,
             extra_description=f"\n\n{hashtags_block}",
         )
-        longform_result.hashtags = list(VIRAL_20_HASHTAGS)
+        longform_result.hashtags = list(hashtags)
         logger.info(
             f"Render complete: {longform_result.video_path} (Duration: {longform_result.duration:.1f}s)"
         )
@@ -86,26 +71,30 @@ def run():
                 queue_on_quota=True,
             )
             print(f"[Video {i}/3] Successfully published: {yt_url}", flush=True)
-            results.append({
-                "index": i,
-                "topic": topic,
-                "title": longform_result.title,
-                "duration": f"{longform_result.duration:.1f}s",
-                "video_path": str(longform_result.video_path),
-                "url": yt_url,
-                "hashtags_count": len(VIRAL_20_HASHTAGS),
-            })
+            results.append(
+                {
+                    "index": i,
+                    "topic": topic,
+                    "title": longform_result.title,
+                    "duration": f"{longform_result.duration:.1f}s",
+                    "video_path": str(longform_result.video_path),
+                    "url": yt_url,
+                    "hashtags_count": len(hashtags),
+                }
+            )
         except Exception as e:
             logger.error(f"Upload failed for video {i}: {e}", exc_info=True)
-            results.append({
-                "index": i,
-                "topic": topic,
-                "title": longform_result.title,
-                "duration": f"{longform_result.duration:.1f}s",
-                "video_path": str(longform_result.video_path),
-                "url": f"Error: {e}",
-                "hashtags_count": len(VIRAL_20_HASHTAGS),
-            })
+            results.append(
+                {
+                    "index": i,
+                    "topic": topic,
+                    "title": longform_result.title,
+                    "duration": f"{longform_result.duration:.1f}s",
+                    "video_path": str(longform_result.video_path),
+                    "url": f"Error: {e}",
+                    "hashtags_count": len(hashtags),
+                }
+            )
 
     print("\n" + "=" * 60, flush=True)
     print("BATCH SUMMARY", flush=True)

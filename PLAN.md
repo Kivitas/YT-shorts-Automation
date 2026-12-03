@@ -1,3 +1,5 @@
+> **Historical document.** This is the original v3.2 design specification. The codebase has since evolved (current release: see README and CHANGELOG.md); where this file and the code disagree, the code and README are authoritative.
+
 # Implementation Plan v3.2: On-Device / Cloud-Hybrid YouTube Shorts Clipping & Automation Pipeline
 *(CPU-Optimized, URL-Driven Ingestion, Daily Cap & Spread Scheduler, Multimodal Edit Planning & Gemini Spark Companion)*
 

@@ -380,3 +380,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Comprehensive Test Suite & CI Automation**:
   - 396 unit and integration tests passing cleanly across all modules (`uv run pytest -q`).
   - GitHub Actions CI matrix workflow (`.github/workflows/ci.yml`) testing on `ubuntu-latest` and `windows-latest` with Python 3.12, `uv`, and `ruff`.
+
+---
+
+## Earlier release notes (v1.1–v1.4)
+
+*Moved from the README.*
+
+### What's New in v1.4 (Full System Overhaul & Animated Faceless Studio)
+
+- 🛠️ **Vendored `ffmpeg_skill` Suite & Delivery QC (`src/autoshorts/media/ffmpeg_tools.py`)**:
+  - **15 Unlocked Standalone Tools**: Direct child-environment PATH wrapper for 15 vendored FFmpeg CLI utilities: `check`, `loudness`, `silence`, `caption`, `probe`, `metadata`, `report`, `broll`, `speedramp`, `cropdetect`, `scenes`, `look`, `graphics`, `stabilize`, and `cut`.
+  - **Automated Delivery QC (`check_delivery`)**: Verifies output videos against strict platform specifications (Shorts, TikTok, Reels, YouTube) for dimensions, audio loudness, aspect ratio, and video codecs with non-raising error reporting.
+  - **Black Bar & Highlight Detection**: Frame-accurate crop detection (`detect_black_bars`), multi-scene visual and audio highlight scoring (`detect_scenes_and_highlights`), and audio silence excision (`detect_speech_silences`).
+  - **Speed-Ramp & B-Roll Cutaways**: Piecewise segment speed acceleration (`apply_speed_ramp`) and overlay B-roll insertion (`insert_broll_cutaways`) over A-roll timelines.
+  - **Interactive Safe-Zone HUDs (`render_safe_zone_preview`)**: Shaded platform UI guide previews (Shorts, TikTok, Reels, YouTube) preventing mobile button obstruction.
+- 🎬 **Compositor & Visual Momentum Hardening (`src/autoshorts/media/compositor.py` & `dopamine_effects.py`)**:
+  - **Word-First Retention EDL Optimization**: Resolves word-level timestamps prior to EDL planning and runs `optimize_edl_for_retention` as an automated pacing quality gate (`job.diagnostics["pacing"]`).
+  - **Split-Screen Jump-Cut Duration Sync**: Enforces `vstack=inputs=2:shortest=1` to mathematically lock the duration of top cropped speaker cuts with bottom gameplay video, eliminating timeline desync.
+  - **Post-Cut Seam Whip-Pan & Zoom Remapping**: Maps jump-cut whip-pan momentum (`build_visual_momentum_filter`), `full_blur_bg` zoom punches, and `adelay` SFX triggers onto the collapsed post-cut timeline (`remap_punch_ins_for_cuts`).
+  - **Deduplicated Two-Pass Loudness Mastering**: Skips in-graph single-pass loudness normalization (`skip_in_graph_loudnorm=True`) when two-pass EBU R128 mastering (`audio_master.normalize_two_pass`) is enabled, preventing duplicate audio processing.
+  - **Polished Sidechain Ducking Curve**: Tuned compressor curve (`threshold=0.08:ratio=3.5:attack=15:release={duck_release}:knee=2.5:link=average`) for seamless BGM fading behind spoken dialogue.
+- 🔤 **Kinetic ASS & Remotion Typography Engine (`src/autoshorts/media/ass_styler.py` & `remotion/`)**:
+  - **Spring-Physics Overshoot Bounce (`build_spring_bounce_tags`)**: ASS override tags featuring 3-phase physics: 125% pop overshoot (0–70ms), 96% spring rebound (70–130ms), and 100% rest settle (130–180ms) with micro-rotation tilt (`\frz-2`).
+  - **`ActiveBox` Subtitle Style**: High-contrast `BorderStyle=3` rounded background pill boxes behind active words, ensuring readability over complex footage.
+  - **Width-Aware Chunking & Intra-Chunk Pause Decay**: Character-budget line splitting (`max_chars_per_line=22`), EDL `caption_corrections` application, character/punctuation-weighted fallback word durations, and active-word highlight decay across intra-chunk pauses.
+  - **Frame-Quantized Jump-Cut Remapping**: Snaps word-level timestamps to discrete video frame boundaries (`fps`) across dead-air excisions (`remap_words_for_jump_cuts`).
+  - **GPU-Accelerated Remotion Overlays**: React-based word captions rendered via headless Chromium with CSS spring physics and FFmpeg overlay composition.
+- 📦 **Visual B-Roll Fetcher & High-CTR Thumbnail Maker (`src/autoshorts/media/`)**:
+  - **`VisualFetcher` (`visual_fetcher.py`)**: Automated discovery, download, and deterministic SHA-256 caching of vertical (9:16) stock video clips and photos via Pexels/Pixabay APIs, with synthetic fallback clips.
+  - **`ThumbnailMaker` (`thumbnail_maker.py`)**: High-retention 9:16 and 16:9 thumbnail synthesis featuring intelligent keyframe extraction, multi-line typography cascade (Montserrat, Impact, Arial), safe-zone bounding, and category pill badges.
+- 🧠 **EachLabs GenMedia Suite & Brain Swarm (`src/autoshorts/research_agent/eachlabs_client.py`)**:
+  - **All 5 GenMedia Endpoints**: Complete implementation of `generate_music`, `generate_sound_effects`, `generate_tts` (ElevenLabs Studio TTS), `generate_song` (vocals + instrumentals + lyrics), and `edit_video` (video-to-video style transformation).
+  - **Story Shorts Overhaul (`story_shorts.py`)**: `MOOD_VOICE_PROFILES` for 8 emotions (`sad`, `heartbreak`, `angry`, `funny`, `scary`, `wholesome`, `emotional`, `advice`), automated 95–220 word count bounds, and timestamped multimodal EDL planning.
+- 🚀 **Uploading, OAuth & Atomic Scheduler Hardening**:
+  - **Full-Scope OAuth Authorization**: Added `youtube.force-ssl` and `yt-analytics.readonly` scopes.
+  - **Quota Exhaustion Safeguards**: Project-wide 403 `quotaExceeded` immediately exhausts both upload and general quota trackers, initiating instant failover.
+  - **Scheduled Upload Verification**: Tolerates `privacyStatus="private"` when `publishAt` is scheduled.
+  - **Atomic Slot Claiming (`claim_scheduled_slot`)**: Atomic SQL slot reservation preventing duplicate uploads across concurrent workers.
+  - **Verified Cleanup Protection**: Video cleanup strictly requires `result.verified=True`.
+  - **Playwright Profile Mutex (`_PROFILE_LOCK`)**: Thread-safe access to persistent Microsoft Edge profiles, automated tags entry, and custom thumbnail uploads.
+- 🎥 **Full-Length Longform Video & Animated Studio (`src/autoshorts/longform/`)**:
+  - Produces up to 20-minute (1200.0s) full-length horizontal (1920×1080, 30 fps) videos across **any custom topic** and 6 specialized genres:
+    - **Parody & Moving Character Skits**: 2D articulated characters, real-time Viseme Lip-Sync (5 mouth shapes: `REST`, `AI`, `O`, `E`, `MBP`), eye blinks, breathing bob, expressive brow rigs, and 2-character dialogue stages.
+    - **History & Geopolitics Explainers**: Animated territory boundary expansion, progressive troop/trade route arrows, scrolling parchment timelines, and archival event plaques.
+    - **Science & STEM Visualizers**: Chemistry Bohr atoms & covalent bonds; Physics force vectors & wave interference; Biology rotating 3D DNA double-helix; Astrophysics spacetime gravity grids & black hole accretion disks.
+    - **VS Comparison & S–F Tier-List Battles**: Side-by-side racing stat bars (0–100%) and rubber-stamp S–F tier ratings.
+    - **Finance & Wealth Visuals**: Animated exponential compounding curves, asset vs. inflation comparison lines, and live dollar tickers on dark obsidian grids.
+    - **Self-Improvement & Motivation**: Dan Koe / Hormozi style 4-node Habit & Dopamine feedback loops with active node pulsation, and Value Equation visual breakdowns.
+- 💻 **Dashboard UI, Longform Studio Builder & Settings**:
+  - Interactive **Longform Studio Builder** card with genre picker, free-form custom topic input, and 1–15 min duration selector.
+  - New visual caption preset card for `"rapid"` kinetic typography.
+  - Delivery QC badges (`QC Passed` / `QC Issues`) and Provenance pills (`API Confirmed`, `Studio DOM`, `Local File`) on all job cards.
+  - Media & Music API integration settings for `EACHLABS_API_KEY`, `PEXELS_API_KEY`, and `PIXABAY_API_KEY`.
+- 🧪 **Test Suite Expansion**:
+  - Test suite expanded to **1,160+ passing tests** at the time of v1.4.
+
+---
+
+### What's New in v1.3 (SuperBrain Orchestrator & TimesFM Forecasting)
+
+- 🧠 **Master Brain Orchestrator & Specialist Swarm (`src/autoshorts/brain/`)**:
+  - **The Boss 3-Stage DAG Orchestrator**: High-level multi-agent engine coordinating Phase 1 (Context & Ingestion via `InfoResearcherAgent`), Phase 2 (Calibrated Quality Gate via `HookCriticAgent`), and Phase 3 (Bounded parallel swarm via `asyncio.Semaphore(2)` coordinating `MusicScoutAgent`, `ViralSeoAgent`, and `RetentionEditorAgent`).
+  - **Decoupled Operation Modes**:
+    - **Mode A (Video Link Repurposing)**: Analyzes video transcript slices and candidate cuts, scores all candidate windows to select the argmax candidate or computes adaptive boundary shifts ($\pm 3.5\text{--}5.0$s) based on narrative tension without ever modifying the original speaker's spoken words.
+    - **Mode B (Generative Faceless AI)**: Autonomous end-to-end generation from topic/niche prompt to full production package with multi-tier iterative hook refinement.
+  - **Calibrated 3-Tier Quality Gate (`HookCriticAgent`)**:
+    - Score $\ge 80$: Instant approval for production (*"High viral potential with strong curiosity gap and tension"*).
+    - Score $70\text{--}79$: Fast idempotent hook sentence patching applied to inject curiosity gaps, statistical anchors, and high-velocity tension triggers.
+    - Score $< 70$: Rejection and prompt re-drafting (Attempt 1), with calibrated argmax fallback and quality metadata tracking on subsequent attempts.
+  - **3-Layer Hashtag Pyramid (`ViralSeoAgent` & `metadata_builder.py`)**: Generates 3 word-boundary-clamped A/B title variants ($<100$ characters, guaranteed `#Shorts`, with duplicate-prefix guards), a 3-layer PascalCase hashtag pyramid (Layer 1 broad: `#Shorts`, `#Viral`; Layer 2 category: `#AITech`, `#Finance`, `#SelfImprovement`; Layer 3 micro-niche/hook entity tag), and clean search keywords extracted from hooks, topics, and insights ($\le 10$ tags and $\le 500$ characters for official YouTube Data API compliance).
+  - **WPS-to-BPM Musical Matching (`MusicScoutAgent`)**: Automatically measures words per second (WPS) and maps cadence to optimal BGM tempo: $<2.2$ WPS $\to$ 100 BPM ambient, $2.2\text{--}3.0$ WPS $\to$ 120 BPM synthwave pulse, $>3.0$ WPS $\to$ 140 BPM phonk. Dynamically sets rhythmic eighth-note ducking release time ($\text{round}(30000 / \text{BPM})$ ms).
+  - **Retention & Pacing Calibration (`RetentionEditorAgent`)**: Speech-adaptive silence excision ($-28$ dB for rapid speech down to $-35$ dB for dramatic pauses), optical speaker zoom centering (`center`, `left`, `right`), and pattern interrupt limits ($\le 4$ interrupts per 60s Short with $\ge 4.5$s refractory cooldown).
+  - **Zero-Phantom-Data Preflight Checks & Structured 422 Contract**: Strict credential verification prior to synthesis; raises `PreflightCredentialError` mapping directly to structured HTTP 422 responses with error details and missing credential keys.
+- 📈 **Google Research TimesFM Time-Series Forecasting (`src/autoshorts/analytics/forecasting.py`)**:
+  - **3-Tier Fallback Architecture**:
+    - *Tier 1*: Google Research TimesFM foundation model (zero-shot time-series forecasting).
+    - *Tier 2*: NumPy/SciPy parametric curve fitting fallback.
+    - *Tier 3*: Pure Python 3.11+ standard library (`math`, `statistics`) with zero external dependency overhead.
+  - **Preemptive Retention Cliff Detection**: 5-point moving average low-pass filter smoothing on audience retention curve $R(t)$, flagging drop cliffs where slope $\nabla R(t) \le -0.035$/s, enforcing $\ge 4.5$s refractory cooldown between cuts and a hard ceiling of $\le 4$ pattern interrupts per 60s Short.
+  - **48-Hour Early View Velocity Trajectory Forecasting**: Projects 48 hourly view data points from early publish telemetry and predicts viral breakout velocity against channel benchmarks.
+- 🎵 **Laya Rhythm, Meter & Decision Engine (`src/autoshorts/media/rhythm_engine.py` & `src/autoshorts/decider/laya_router.py`)**:
+  - **Pure Python Transient & Beat Grid Extraction**: Spectral/temporal flux onset detection and autocorrelation lag peak finding to detect BPM and musical beats.
+  - **Ambient Confidence Floor ($C \ge 0.35$)**: Automatically bypasses musical beat snapping when background tracks lack percussive transient definitions, falling back cleanly to speech cadence alignment.
+  - **Musical Beat Snapping & Word-Guarded Cut Clamping**:
+    - Visual zoom punches snap to nearest musical beat within $\le 100$ms.
+    - Jump cuts are clamped $\ge 50$ms away from speech boundaries ($t_{\text{cut\_start}} \ge t_{\text{word}}[i].\text{end} + 0.05$s, $t_{\text{cut\_end}} \le t_{\text{word}}[i+1].\text{start} - 0.05$s), guaranteeing spoken words are never truncated.
+  - **Rhythmic Sidechain Ducking**: Exact musical eighth-note release timing ($T_{\text{release}} = 60000 / (\text{BPM} \times 2)$ ms, or $30 / \text{BPM}$ seconds).
+  - **Sub-40ms System 1 Hook Triage (`LayaRouter`)**: Fast heuristic hook scoring bridge (<40ms latency) wired directly into `SemIfDecider` candidate window scoring and filler-stripped fallback hook/title selection, evaluating power words, contrarian phrases, numerical specificity, and weak passive opening penalties.
+- 🔊 **Compositor & Audio Ducking Hardening (`src/autoshorts/media/compositor.py`)**:
+  - Explicit `bgm_path` and `bgm_volume` parameter handling dynamically activating sidechain ducking across all video presets, overriding preset defaults when background music is supplied.
+  - **High Dopamine Split Divider Line**: For `split_50_50` and `split_70_30` layouts, customizable `split_separator` (`glow`, `line`, `shadow`, or `none`) inserts a sleek cyan/white glowing separator line or subtle depth shadow between speaker and gameplay views.
+  - **Resilient Media Stream Handling**: Automated `ffprobe` stream validation (`has_audio_stream`, `has_video_stream`) dynamically probes inputs and synthesizes fallback silent audio or video, preventing FFmpeg filtergraph failures when media clips lack standard streams.
+- ⚡ **Parallel Multi-Video Processing Engine (`src/autoshorts/core/parallel_runner.py`)**:
+  - **Concurrent Queue Processor**: Bounded thread pool executor handling parallel ingestion, slicing, transcription, and compositing with default `AUTOSHORTS_CONCURRENCY=3` workers.
+  - **Queue REST API**: `POST /api/jobs/process-queue` automatically dispatches all queued jobs to available worker capacity, while `GET /api/jobs/parallel-status` provides live concurrency metrics and active job IDs.
+- 🔤 **Rapid Kinetic Caption Preset (`src/autoshorts/media/ass_styler.py`)**:
+  - **Hyper-Retention Typography**: New `"rapid"` preset configured with 84pt Montserrat ExtraBold, 1–2 word ultra-fast kinetic pop bursts (`words_per_burst=2`, `min_w=1`), and dynamic active word micro-scaling (122% pop, 135% emphasis pop).
+- 🚀 **Cross-Platform Launchers & Verification Suite**:
+  - **Windows `start.bat`**: Full parameter parsing supporting `--check` / `-c` (7-stage pre-flight diagnostics including Parallel Processing status and Rapid Kinetic preset banner), `--test` / `-t` (automated pytest execution), `--port` / `-p` (custom port binding), `--collect` / `--collect-gameplay` (interactive CC0 gameplay asset downloader), `--no-browser`, and `--host`.
+  - **macOS & Linux `start.sh`**: Unified POSIX launcher supporting macOS 12+ Monterey (Apple Silicon M1-M4 & Intel x86_64) and Linux distributions with parity across all flags and documented `AUTOSHORTS_CONCURRENCY=3` default.
+  - **Homebrew One-Line Setup**: `brew install python@3.12 ffmpeg uv` followed by `chmod +x start.sh && ./start.sh` (Safari 15+ verified).
+- 🧪 **Comprehensive Test Suite & CI Validation**:
+  - Test suite expanded to **670+ passing tests** across all modules with 100% test pass rate.
+
+---
+
+### What's New in v1.1 (Studio 2.0 Overhaul)
+
+- 🎯 **Smart Video Identification & Resilient Clipping**:
+  - **YouTube "Most Replayed" Heatmap Peak Fusion**: Automatically extracts YouTube viewer retention curves (`0.0–1.0`), fusing audience replay density with SemIf token-probability scoring, hook curiosity ratings, and chapter boundaries for maximum clip virality.
+  - **SponsorBlock Ad/Intro/Outro Auto-Skipping**: Seamless SponsorBlock API integration (`skip_sponsors: true`) that identifies and filters out sponsored promotions, self-promos, intros, and outros during candidate window generation.
+  - **Chapter Boundary Alignment**: Extracts native video chapters and snaps candidate slice windows to logical thematic boundaries, eliminating mid-sentence cuts or context fragmentation.
+  - **Hook Curiosity Scoring**: Multi-signal scoring engine that evaluates narrative tension, hook curiosity, and opening 3–5s viewer retention power.
+  - **Multi-Client `yt-dlp` Resilience**: Resilient player client fallback cascade (`default` &rarr; `android` &rarr; `web`) to bypass bot-detection blocks, paired with keyframe-accurate section downloading.
+- ✂️ **Advanced Video Editing & Smart Publishing**:
+  - **Dead-Air Silence Auto-Trimmer (`detect_dead_air_cuts`)**: Whisper word-gap pause detection (`> 0.45s`) that automatically converts awkward pauses into frame-accurate `JumpCut` ranges and dynamic `ZoomPunch` camera motions (`auto_trim_silence: true`).
+  - **Speaker Crop Focus Reframing (`crop_focus`)**: Horizontal speaker reframing in 9:16 vertical canvas with `center`, `left`, `right`, and `dynamic_pan` tracking.
+  - **Auto-Extracted Peak Hook Thumbnail**: FFmpeg-powered frame extraction of high-retention hook frames (`thumbnail.jpg`) and direct integration with YouTube Data API v3 `thumbnails().set` for automated custom thumbnail uploads.
+  - **3-Way A/B Viral Title Variants (`generate_title_variants`)**: Generates 3 distinct viral angle variants for every clip—*Curiosity Hook*, *Contrarian Contrasting*, and *Stat/Number Shock*.
+- 📊 **Analytics 2.0 & Closed-Loop Auto-Tuning**:
+  - **Viral Outlier Multiplier Badges (`outlier_multiplier`)**: Calculates view velocity against channel median benchmarks to highlight breakout hits (`🔥 3.2x Outlier`, `1.5x`, `3.0x+` Outlier badges).
+  - **Best Publish Hour & Day Insights**: Computes historical velocity heatmaps and recommends optimal publishing windows tailored to the channel's specific audience.
+  - **1-Click Closed-Loop Auto-Tune (`POST /api/analytics/auto-tune`)**: Automatically adopts winning attributes (crop focus, caption preset, background category, dopamine pacing) from top-performing Shorts directly into pipeline defaults.
+  - **CSV & JSON Telemetry Exporter (`GET /api/analytics/export?format=csv|json`)**: Full programmatic export of all channel Shorts performance, engagement ratios, and attribution metadata.
+  - **Strict Zero-Phantom Data Policy**: Guarantees all analytics and telemetry strictly stem from real credentials and official endpoints (`YOUTUBE_API_KEY`, OAuth `token.json`, `yt-dlp`, Playwright Studio scraper), with zero synthetic or placeholder metrics.
+- 💎 **Glassmorphic & Claymorphic Studio UI**:
+  - Complete dashboard aesthetic evolution featuring frosted glass panels (`backdrop-filter: blur`), semi-translucent borders, claymorphic card elevation, and tactile interactive elements.
+  - **Candidate Inspector & Editor**: Interactive clip selection modal equipped with Heatmap/SponsorBlock badges, one-click `✂️ Auto-Remove Silence` trimmer, Speaker Crop Focus dropdown, and A/B title variant selector.
+  - **Analytics 2.0 Command Center**: Live outlier badges (`🔥 3.2x Outlier`), Best Upload Hour insights panel, `⚡ Auto-Tune Studio from Analytics` action button, and 1-click CSV/JSON telemetry downloaders.
+
+---
+
