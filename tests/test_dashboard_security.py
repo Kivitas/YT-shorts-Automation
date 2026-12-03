@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from autoshorts.core.config import load_config
 from autoshorts.core.settings_manager import read_env_file, update_env_file
 from autoshorts.core.state_manager import StateManager
-from autoshorts.dashboard import app as dashboard_app
 from autoshorts.dashboard.app import create_app
+from autoshorts.dashboard.routes import system as dashboard_system
 from autoshorts.quota.quota_tracker import QuotaTracker
 
 LOCAL_ORIGIN = "http://localhost:8765"
@@ -54,7 +54,7 @@ upload:
     monkeypatch.setattr("autoshorts.core.settings_manager.get_data_dir", lambda: data_dir)
     monkeypatch.setattr("autoshorts.core.config.PROJECT_ROOT", tmp_path)
     monkeypatch.setattr("autoshorts.core.config.get_config_dir", lambda: cfg_dir)
-    monkeypatch.setattr(dashboard_app, "get_assets_dir", lambda: assets_dir)
+    monkeypatch.setattr(dashboard_system, "get_assets_dir", lambda: assets_dir)
 
     cfg = load_config(cfg_file)
     pipeline = MagicMock()
@@ -174,7 +174,7 @@ def test_background_upload_over_cap_returns_413(
 ) -> None:
     """Oversized uploads return 413 and leave no partial file behind."""
     client: TestClient = secure_client["client"]
-    monkeypatch.setattr(dashboard_app, "MAX_BACKGROUND_UPLOAD_BYTES", 1024)
+    monkeypatch.setattr(dashboard_system, "MAX_BACKGROUND_UPLOAD_BYTES", 1024)
 
     resp = client.post(
         "/api/backgrounds/upload",

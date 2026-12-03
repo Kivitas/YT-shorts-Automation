@@ -453,9 +453,9 @@ def test_rerender_detects_dead_air_when_no_planner_cuts(tmp_path: Path, monkeypa
 
 
 def test_optimize_edl_response_declares_rerender_required():
-    src = (Path(__file__).resolve().parents[1] / "src/autoshorts/dashboard/app.py").read_text(
-        encoding="utf-8"
-    )
+    # Routes live in dashboard/app.py and the per-area modules under dashboard/routes/.
+    dashboard_dir = Path(__file__).resolve().parents[1] / "src/autoshorts/dashboard"
+    src = "\n".join(p.read_text(encoding="utf-8") for p in sorted(dashboard_dir.rglob("*.py")))
     start = src.index('@app.post("/api/jobs/{job_id}/optimize-edl")')
     end = src.index('@app.get("/api/jobs/{job_id}/snapshots")', start)
     route = src[start:end]

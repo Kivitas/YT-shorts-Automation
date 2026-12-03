@@ -298,7 +298,7 @@ def test_api_post_backgrounds_upload_success(api_client: TestClient, tmp_path: P
     fake_video_bytes = b"\x00\x00\x00 ftypisom" + b"\x00" * 100
 
     with (
-        patch("autoshorts.dashboard.app.get_assets_dir", return_value=assets_dir),
+        patch("autoshorts.dashboard.routes.system.get_assets_dir", return_value=assets_dir),
         patch("autoshorts.media.compositor.probe_media_duration", return_value=42.0),
     ):
         files = {"file": ("my_gameplay.mp4", io.BytesIO(fake_video_bytes), "video/mp4")}

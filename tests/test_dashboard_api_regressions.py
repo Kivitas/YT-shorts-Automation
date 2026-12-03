@@ -25,8 +25,8 @@ from autoshorts.core.exceptions import InvalidURLError
 from autoshorts.core.models import ClipCandidate, ClipSelection, Job, JobStatus
 from autoshorts.core.parallel_runner import ParallelJobExecutor
 from autoshorts.core.state_manager import StateManager
-from autoshorts.dashboard import app as dashboard_app
 from autoshorts.dashboard.app import create_app
+from autoshorts.dashboard.routes import system as dashboard_system
 from autoshorts.quota.quota_tracker import QuotaTracker
 
 BASE_URL = "http://localhost:8765"
@@ -69,7 +69,7 @@ upload:
     monkeypatch.setattr("autoshorts.core.settings_manager.get_data_dir", lambda: data_dir)
     monkeypatch.setattr("autoshorts.core.config.PROJECT_ROOT", tmp_path)
     monkeypatch.setattr("autoshorts.core.config.get_config_dir", lambda: cfg_dir)
-    monkeypatch.setattr(dashboard_app, "get_assets_dir", lambda: assets_dir)
+    monkeypatch.setattr(dashboard_system, "get_assets_dir", lambda: assets_dir)
 
     cfg = load_config(cfg_file)
     pipeline = MagicMock()

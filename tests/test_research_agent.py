@@ -380,7 +380,7 @@ def test_api_research_trending(test_client: TestClient):
     assert len(data_fb["videos"]) >= 1
 
     # 3. Configured API -> returns videos
-    with patch("autoshorts.dashboard.app.is_youtube_api_configured", return_value=True):
+    with patch("autoshorts.dashboard.routes.research.is_youtube_api_configured", return_value=True):
         fake_video = TrendingSourceVideo(
             video_id="live_abc_123",
             url="https://youtube.com/watch?v=live_abc_123",
@@ -531,7 +531,7 @@ def test_api_analytics_endpoints(test_client: TestClient):
 
     # 2. Configured API key -> triggers sync successfully
     with (
-        patch("autoshorts.dashboard.app.is_youtube_api_configured", return_value=True),
+        patch("autoshorts.dashboard.routes.analytics.is_youtube_api_configured", return_value=True),
         patch(
             "autoshorts.analytics.engine.AnalyticsEngine.sync_all_uploaded_shorts",
             return_value={"synced_count": 0, "video_ids": []},
