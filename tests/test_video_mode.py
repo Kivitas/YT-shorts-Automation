@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from autoshorts.cli import build_parser
+from tests.dashboard_js import read_app_js
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "autoshorts" / "dashboard"
 
@@ -18,7 +19,7 @@ def test_cli_streamer_cam_flag_is_off_by_default() -> None:
 
 def test_dashboard_has_a_video_mode_picker_that_drives_the_layout() -> None:
     html = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
-    js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
+    js = read_app_js()
     assert 'id="video-mode-select"' in html
     assert 'value="streamer_cam"' in html and 'value="background"' in html
     assert "function onVideoModeChange" in js and "function updateVideoModeUi" in js

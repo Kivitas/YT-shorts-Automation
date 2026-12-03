@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 
 import autoshorts.scheduler.power_management as pm
 from autoshorts.media.downloader import terminate_process_tree
+from tests.dashboard_js import app_js_files, read_app_js
 
 # -----------------------------------------------------------------------------
 # 1. macOS Power Management & Sleep Prevention Tests
@@ -228,10 +229,9 @@ def test_safari_css_viewport_and_flex_guards():
 
 def test_safari_js_date_parsing_and_sse_backoff():
     """Verify parseSafariSafeDate and SSE backoff reconnection in app.js."""
-    js_path = Path("src/autoshorts/dashboard/static/app.js")
-    assert js_path.exists(), f"{js_path} not found"
+    assert app_js_files(), "dashboard static/js/*.js not found"
 
-    content = js_path.read_text(encoding="utf-8")
+    content = read_app_js()
 
     # Date parsing
     assert "function parseSafariSafeDate" in content, "Missing parseSafariSafeDate helper in app.js"

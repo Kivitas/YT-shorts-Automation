@@ -14,9 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.dashboard_js import app_js_files, read_app_js
+
 DASHBOARD_DIR = Path(__file__).resolve().parents[1] / "src" / "autoshorts" / "dashboard"
 STYLE_CSS = DASHBOARD_DIR / "static" / "style.css"
-APP_JS = DASHBOARD_DIR / "static" / "app.js"
 INDEX_HTML = DASHBOARD_DIR / "templates" / "index.html"
 
 
@@ -43,7 +44,7 @@ def test_backdrop_filter_has_webkit_prefix_on_same_or_adjacent_line() -> None:
 
 def test_app_js_avoids_safari_15_4_plus_only_apis() -> None:
     """(b) app.js must not use APIs that Safari 15.0-15.3 lacks."""
-    js = _read(APP_JS)
+    js = read_app_js()
     banned = [".at(", "Object.hasOwn(", "structuredClone(", "findLast(", "static {"]
     found = [token for token in banned if token in js]
     assert not found, f"Safari 15.4+ only tokens found in app.js: {found}"
@@ -65,7 +66,7 @@ def test_no_raw_space_separated_timestamps_fed_to_new_date() -> None:
     The conversion itself is checked by asserting parseSafariSafeDate exists
     and replaces the space with 'T'.
     """
-    js = _read(APP_JS)
+    js = read_app_js()
 
     literal_ts = re.compile(r"new Date\(\s*(['\"`])\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}")
     raw_field = re.compile(r"new Date\(\s*[\w.\[\]'\"]*\.(\w*_at|\w*_time|\w*_date)\s*\)")
@@ -87,7 +88,7 @@ def test_card_onclick_args_survive_js_string_parsing() -> None:
     encodeURIComponent leaves apostrophes alone, and HTML-escaping turns ' into &#039;, which
     the HTML parser decodes before the JS runs. Both broke handlers for titles like "Sam's".
     """
-    js = _read(APP_JS)
+    js = read_app_js()
     assert r"encodeURIComponent(title).replace(/'/g" in js
     assert "JSON.stringify(v.focus_prompt" in js
     assert "'${escapeHtml(v.focus_prompt" not in js
@@ -95,7 +96,7 @@ def test_card_onclick_args_survive_js_string_parsing() -> None:
 
 def test_send_to_pipeline_has_a_single_submission_path() -> None:
     """The handoff POST queued a second job next to the Studio ingestion box submit."""
-    js = _read(APP_JS)
+    js = read_app_js()
     assert "/api/research/pipeline-handoff" not in js
 
 
@@ -103,11 +104,12 @@ def test_app_js_parses() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    result = subprocess.run(
-        [node, "--check", str(APP_JS)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
+    for script in app_js_files():
+        result = subprocess.run(
+            [node, "--check", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, f"{script.name}: {result.stderr}"

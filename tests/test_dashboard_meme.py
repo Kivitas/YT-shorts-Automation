@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from autoshorts.dashboard.app import create_app
 from autoshorts.meme.types import MemeResult, MemeScript
+from tests.dashboard_js import read_app_js
 
 BASE_URL = "http://localhost:8765"
 
@@ -22,17 +23,8 @@ def test_dashboard_html_contains_meme_studio() -> None:
         / "templates"
         / "index.html"
     )
-    js_path = (
-        Path(__file__).resolve().parents[1]
-        / "src"
-        / "autoshorts"
-        / "dashboard"
-        / "static"
-        / "app.js"
-    )
-
     html = html_path.read_text(encoding="utf-8")
-    js = js_path.read_text(encoding="utf-8")
+    js = read_app_js()
 
     assert 'id="meme-mode-select"' in html
     assert 'value="country_meme"' in html and 'value="types_of"' in html
