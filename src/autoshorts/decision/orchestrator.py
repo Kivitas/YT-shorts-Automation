@@ -1129,7 +1129,9 @@ class SemIfDecider(Decider):
                 logger.warning("Performance prior skipped: %s", err, exc_info=True)
                 active_prior = None
 
-        chosen_candidates = select_non_overlapping_candidates(candidates, count=count)
+        chosen_candidates = select_non_overlapping_candidates(
+            candidates, count=count, max_text_similarity=0.6
+        )
         selections: list[ClipSelection] = []
         active_job_id = self._get_current_job_id(job_id)
 

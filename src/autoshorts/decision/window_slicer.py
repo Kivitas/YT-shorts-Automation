@@ -20,6 +20,7 @@ from autoshorts.core.models import (
     SponsorSegment,
     VideoChapter,
 )
+from autoshorts.decision.topic_segmentation import token_similarity, topic_shift_strengths
 
 logger = logging.getLogger("autoshorts.decision.slicer")
 
@@ -249,6 +250,13 @@ HOOK_FIRST_WINDOW_SECONDS = 4.0
 HOOK_FIRST_START_BONUS = 12.0
 # Bonus added to the heuristic fallback score (no LLM) when the window opens with a hook.
 HOOK_FIRST_SCORE_BONUS = 0.10
+
+# Topic-aware boundary scoring (see decision/topic_segmentation.py).
+TOPIC_START_BONUS = 20.0  # start where a new topic begins
+TOPIC_END_BONUS = 20.0  # end right before the next topic begins
+TOPIC_INTERIOR_PENALTY = 14.0  # per strong topic change inside the window
+PAUSE_END_MEDIUM_BONUS = 8.0  # speaker pauses >= 0.5 s after the last segment
+PAUSE_END_LONG_BONUS = 14.0  # speaker pauses >= 0.9 s after the last segment
 
 
 def cluster_heatmap_spikes(
@@ -851,6 +859,8 @@ def slice_transcript_windows(
             )
         ]
 
+    topic_shifts = topic_shift_strengths(segments)
+
     candidates: list[ClipCandidate] = []
     seen_intervals: set[tuple[int, int]] = set()
 
@@ -860,8 +870,20 @@ def slice_transcript_windows(
             return _padded_end(segments, j, total_duration)
         return segments[j]["end"]
 
-    current_t = 0.0
-    while current_t + min_duration_seconds <= total_duration:
+    # Anchors: the regular stride grid plus every detected topic start, so a clip that opens
+    # exactly where a topic begins is always a candidate (the grid alone can miss it by seconds).
+    anchor_times = []
+    grid_t = 0.0
+    while grid_t + min_duration_seconds <= total_duration:
+        anchor_times.append(grid_t)
+        grid_t += stride_seconds
+    for shift_idx in topic_shifts:
+        shift_t = segments[shift_idx]["start"]
+        if shift_t + min_duration_seconds <= total_duration:
+            anchor_times.append(shift_t)
+    anchor_times.sort()
+
+    for current_t in anchor_times:
         # Speech-onset anchor: a nominal start inside a spoken word moves to that word's start.
         anchor_t = (
             _snap_to_word_onset(current_t, all_words, word_starts) if word_boundaries else current_t
@@ -907,6 +929,8 @@ def slice_transcript_windows(
                 elif segments[candidate_idx]["start"] - segments[candidate_idx - 1]["end"] >= 0.35:
                     score += 15.0
 
+            score += TOPIC_START_BONUS * topic_shifts.get(candidate_idx, 0.0)
+
             if hook_first and sentence_start:
                 score += _hook_first_bonus(segments, candidate_idx)
 
@@ -940,6 +964,17 @@ def slice_transcript_windows(
                 elif _is_clause_boundary(seg["text"]):
                     boundary_score += 20.0
 
+                boundary_score += TOPIC_END_BONUS * topic_shifts.get(j + 1, 0.0)
+                boundary_score -= TOPIC_INTERIOR_PENALTY * sum(
+                    v for k, v in topic_shifts.items() if start_idx < k <= j
+                )
+                if j + 1 < len(segments):
+                    pause = segments[j + 1]["start"] - seg["end"]
+                    if pause >= 0.9:
+                        boundary_score += PAUSE_END_LONG_BONUS
+                    elif pause >= 0.5:
+                        boundary_score += PAUSE_END_MEDIUM_BONUS
+
                 if boundary_score > best_end_score:
                     best_end_score = boundary_score
                     best_end_idx = j
@@ -970,8 +1005,6 @@ def slice_transcript_windows(
                     segments[k]["text"] for k in range(start_idx, end_idx + 1)
                 ).strip()
                 candidates.append(_build_candidate(actual_start, actual_end, window_text))
-
-        current_t += stride_seconds
 
     # If no window met criteria (e.g. edge cases), wrap full text as single candidate
     if not candidates:
@@ -1053,6 +1086,7 @@ def select_non_overlapping_candidates(
     candidates: Sequence[ClipCandidate],
     count: int = 1,
     min_gap_seconds: float = 0.0,
+    max_text_similarity: float | None = None,
 ) -> list[ClipCandidate]:
     """Greedily select top-ranked candidates with zero temporal overlap.
 
@@ -1060,6 +1094,10 @@ def select_non_overlapping_candidates(
         candidates: Sequence of scored ClipCandidates.
         count: Maximum number of clips to select (clips_per_video).
         min_gap_seconds: Minimum required distance between consecutive clips in seconds.
+        max_text_similarity: When set (0-1), skip a candidate whose content words overlap an
+            already selected clip by more than this Jaccard ratio, so one video does not yield
+            several clips about the same point. Skipped candidates are used only if too few
+            distinct clips exist to reach ``count``.
 
     Returns:
         List of selected candidates sorted chronologically by start timestamp.
@@ -1075,6 +1113,7 @@ def select_non_overlapping_candidates(
     )
 
     selected: list[ClipCandidate] = []
+    repeats: list[ClipCandidate] = []
     for cand in sorted_by_score:
         overlaps = False
         for s in selected:
@@ -1083,10 +1122,26 @@ def select_non_overlapping_candidates(
                 overlaps = True
                 break
 
-        if not overlaps:
+        if overlaps:
+            continue
+        if max_text_similarity is not None and any(
+            token_similarity(cand.text, s.text) > max_text_similarity for s in selected
+        ):
+            repeats.append(cand)
+            continue
+        selected.append(cand)
+        if len(selected) >= count:
+            break
+
+    # Not enough distinct clips: fall back to the best similar-topic ones rather than return fewer.
+    for cand in repeats:
+        if len(selected) >= count:
+            break
+        if all(
+            not ((cand.start < s.end + min_gap_seconds) and (s.start < cand.end + min_gap_seconds))
+            for s in selected
+        ):
             selected.append(cand)
-            if len(selected) >= count:
-                break
 
     # Return chronologically ordered
     selected.sort(key=lambda c: c.start)
