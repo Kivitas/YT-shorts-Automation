@@ -11,7 +11,7 @@ A clear and concise description of what the bug is.
 
 **Affected Component(s)**
 Check all components involved:
-- [ ] Windows Studio Launcher (`start.bat` / `bat.md`)
+- [ ] Windows Studio Launcher (`start.bat` / `docs/bat.md`)
 - [ ] Offline Recovery & Queue Resilience (`src/autoshorts/core/resilience.py`)
 - [ ] Credential Guardian & Auth Circuit-Breaker (`src/autoshorts/core/credential_guardian.py`)
 - [ ] Workflow Optimizer, Retention Pacing & EDL Snapshots (`src/autoshorts/edit_planner/workflow_optimizer.py`)

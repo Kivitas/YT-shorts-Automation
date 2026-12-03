@@ -228,7 +228,7 @@ uv --version
 #### Step 2: Clone and Setup Workspace
 Navigate to the application root directory and initialize the virtual environment:
 ```powershell
-cd "c:\Users\Sirisha Rajana\Desktop\New folder\Automation"
+cd "C:\Users\you\AutoShorts"
 
 # Initialize Python 3.12 virtual environment using uv
 uv venv --python 3.12
@@ -1497,7 +1497,7 @@ ANTIGRAVITY AGENT MASTER INSTRUCTION: BUILD AUTOSHORTS V3.2
 ================================================================================
 You are tasked with building the complete, production-grade AutoShorts v3.2 codebase
 on Windows 11 under the directory:
-"c:\Users\Sirisha Rajana\Desktop\New folder\Automation"
+"C:\Users\you\AutoShorts"
 
 CONSTRAINTS & NON-NEGOTIABLES:
 

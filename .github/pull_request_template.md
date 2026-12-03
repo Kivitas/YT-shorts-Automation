@@ -15,7 +15,7 @@ Fixes #(issue number)
 
 ## Affected Components
 
-- [ ] Windows Studio Launcher (`start.bat` / `bat.md`)
+- [ ] Windows Studio Launcher (`start.bat` / `docs/bat.md`)
 - [ ] Offline Resilience & Queue Recovery (`autoshorts.core.resilience`)
 - [ ] Credential Guardian & Auth Circuit-Breaker (`autoshorts.core.credential_guardian`)
 - [ ] Workflow Optimizer, Retention Pacing & EDL Snapshots (`autoshorts.edit_planner.workflow_optimizer`)

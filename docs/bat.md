@@ -4,7 +4,7 @@
 > **Why is this launcher documented in `.md` alongside the repo?**
 > Windows SmartScreen, Microsoft Defender, and modern web browsers routinely flag downloaded `.bat` files from the internet or git archives as untrusted (*"Windows protected your PC"*). 
 > 
-> Having the canonical launcher documented transparently in `bat.md` allows you to inspect the exact script line by line, verify its integrity, or regenerate `start.bat` locally at any time without triggering SmartScreen false positives.
+> Having the canonical launcher documented transparently in `docs/bat.md` allows you to inspect the exact script line by line, verify its integrity, or regenerate `start.bat` locally at any time without triggering SmartScreen false positives.
 
 ---
 
@@ -33,7 +33,7 @@ start.bat --test
 Open Windows PowerShell inside your project folder and run:
 
 ```powershell
-(Get-Content -Raw -Path bat.md) -replace '(?s).*?```bat\r?\n(.*?)\r?\n```.*', '$1' | Set-Content -Path start.bat -Encoding ascii
+(Get-Content -Raw -Path docs/bat.md) -replace '(?s).*?```bat\r?\n(.*?)\r?\n```.*', '$1' | Set-Content -Path start.bat -Encoding ascii
 ```
 
 ### Option 2: Manual Setup via Notepad

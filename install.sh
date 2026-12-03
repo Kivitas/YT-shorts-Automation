@@ -2,11 +2,9 @@
 # =============================================================================
 # AutoShorts Studio - One-Click Installer for macOS / Linux
 #
-# Installs:
-#   - Python virtual environment (.venv)
-#   - Core dependencies (FastAPI, Playwright, Whisper, edge-tts, etc.)
-#   - AI Image Generation dependencies (Diffusers, Transformers, Torch, Safetensors)
-#   - Stable Diffusion 1.5 weights and Civitai LoRAs (Wojak Girls, Memetic Difjak, Wojak Style)
+# Runs `start.sh --install`: creates .venv, installs the core Python dependencies
+# from pyproject.toml, adds OpenCV, installs the Remotion packages and builds the
+# longform sprites when Node.js is available. FFmpeg is installed via Homebrew when missing.
 # =============================================================================
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

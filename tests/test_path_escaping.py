@@ -24,12 +24,12 @@ def test_escape_ffmpeg_filter_path_windows_drive():
 
 def test_escape_ffmpeg_filter_path_with_spaces():
     """Verify paths containing spaces are preserved and correctly escaped."""
-    raw_path = r"C:\Users\Sirisha Rajana\Desktop\New folder\Automation\subs.ass"
+    raw_path = r"C:\Users\you\My Videos\subs.ass"
     escaped = escape_ffmpeg_filter_path(raw_path)
 
     assert r"C\:" in escaped
-    assert "Sirisha Rajana" in escaped
-    assert "New folder" in escaped
+    assert "My Videos" in escaped
+    assert "you" in escaped
     assert escaped.startswith("'") and escaped.endswith("'")
 
 

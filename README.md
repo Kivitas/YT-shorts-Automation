@@ -1,9 +1,9 @@
-# AutoShorts v1.4 — Full System Overhaul & Animated Faceless Studio
+# AutoShorts v1.5 — Cinematic Longform, Wojak & Full System Overhaul
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python: 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
-[![Version: v1.4](https://img.shields.io/badge/Version-v1.4-brightgreen.svg)](pyproject.toml)
-[![Tests: 1,160+ Passing](https://img.shields.io/badge/Tests-1%2C160%2B%20Passing-brightgreen.svg)](tests/)
+[![Version: v1.5](https://img.shields.io/badge/Version-v1.5-brightgreen.svg)](pyproject.toml)
+[![Tests: 3,000+ Passing](https://img.shields.io/badge/Tests-3%2C000%2B%20Passing-brightgreen.svg)](tests/)
 [![Status: Production Release](https://img.shields.io/badge/Status-v1.4--Production-success.svg)](PLAN.md)
 
 An on-device, CPU-optimized YouTube clip-to-Shorts, autonomous faceless video, and full-length animated video creation pipeline designed for consumer Windows hardware (Intel UHD / CPU execution) and macOS Monterey 12+ (Apple Silicon & Intel). Transforms long-form YouTube videos, neural text scripts, and custom topics into high-retention 9:16 vertical Shorts and up to 20-minute 16:9 full-length animated videos using the Master Brain Orchestrator multi-agent swarm, Google Research TimesFM forecasting, Laya beat snapping, 6 specialized animated genre visual engines (Parody, History, Science, Comparison, Finance, Motivation), the 15-tool vendored FFmpeg suite, full EachLabs GenMedia integration, kinetic ASS/Remotion subtitles, and closed-loop analytics.
@@ -11,6 +11,11 @@ An on-device, CPU-optimized YouTube clip-to-Shorts, autonomous faceless video, a
 For the exhaustive engineering specification and architecture, see **[PLAN.md](PLAN.md)** and **[INTERFACES.md](INTERFACES.md)**.
 
 ---
+
+## What's New in v1.5
+
+- 🎬 **Cinematic longform**: letterboxed scenes, in-scene narration, sub-shots with per-shot zoom, hard-cut and flash transitions, and synthesised sound design. Full notes in [CHANGELOG.md](CHANGELOG.md).
+- 🧪 **Test suite**: 3,000+ tests; CI runs them on Ubuntu and Windows, and platform-specific calls (such as Windows power APIs) are stubbed so they run anywhere.
 
 ## What's New in v1.4 (Full System Overhaul & Animated Faceless Studio)
 
@@ -59,7 +64,7 @@ For the exhaustive engineering specification and architecture, see **[PLAN.md](P
   - Delivery QC badges (`QC Passed` / `QC Issues`) and Provenance pills (`API Confirmed`, `Studio DOM`, `Local File`) on all job cards.
   - Media & Music API integration settings for `EACHLABS_API_KEY`, `PEXELS_API_KEY`, and `PIXABAY_API_KEY`.
 - 🧪 **Test Suite Expansion**:
-  - Test suite expanded to **1,160+ passing tests** with 0 failures, 0 lint errors, and 100% CI pass rate.
+  - Test suite expanded to **1,160+ passing tests** at the time of v1.4.
 
 ---
 
@@ -347,7 +352,7 @@ The launchers install the Remotion packages and build the sprites on first run.
 > Windows SmartScreen often flags downloaded `.bat` files from the internet. To avoid security prompts, create your own local `start.bat` file in this directory.
 
 ### Creating Your Local `start.bat` (Step-by-Step)
-*(Full standalone copy-paste guide also available in [bat.md](file:///c:/Users/Sirisha%20Rajana/Desktop/New%20folder/Automation/bat.md))*
+*(Full standalone copy-paste guide also available in [docs/bat.md](docs/bat.md))*
 
 1. In this project folder, right-click an empty space and choose **New** &rarr; **Text Document**.
 2. Rename the file to **`start.bat`** (ensure file name extensions are visible in File Explorer view settings so it is named `start.bat` rather than `start.bat.txt`).
