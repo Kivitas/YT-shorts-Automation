@@ -36,3 +36,52 @@ def test_cli_clips_only_flag_sets_config() -> None:
 
     args = build_parser().parse_args(["run", "--links", "https://youtu.be/x", "--clips-only"])
     assert args.clips_only is True
+
+
+def test_jump_cut_audio_filter_declicks_each_seam() -> None:
+    from autoshorts.core.models import JumpCut
+    from autoshorts.media.dopamine_effects import build_jumpcut_select_filter
+
+    cuts = [
+        JumpCut(cut_start=2.0, cut_end=2.5, reason="dead air pause"),
+        JumpCut(cut_start=5.0, cut_end=5.4, reason="dead air pause"),
+    ]
+    graph, _, a_out = build_jumpcut_select_filter(cuts)
+    assert "aeval='val(ch)*min(" in graph
+    assert "abs(t-2.000)" in graph and "abs(t-4.500)" in graph  # post-cut seam times
+    assert graph.endswith(f"[{a_out}]")
+    assert build_jumpcut_select_filter([]) == ("", "v_in", "a_in")
+
+
+def test_declick_filter_runs_in_real_ffmpeg_and_silences_the_seam(tmp_path) -> None:
+    import shutil
+    import struct
+    import subprocess
+
+    import pytest
+
+    from autoshorts.core.models import JumpCut
+    from autoshorts.media.dopamine_effects import build_jumpcut_select_filter
+
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg not installed")
+    graph, _, _ = build_jumpcut_select_filter(
+        [JumpCut(cut_start=2.0, cut_end=2.5, reason="dead air pause")], v_in="v", a_in="a"
+    )
+    audio_graph = graph.split("; ", 1)[1]
+    out = tmp_path / "o.raw"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+            "sine=frequency=440:duration=5:sample_rate=48000",
+            "-filter_complex", audio_graph.replace("[a]", "[0:a]", 1),
+            "-map", "[a_cut]", "-ar", "48000", "-ac", "1", "-f", "s16le", str(out),
+        ],
+        check=True,
+        capture_output=True,
+    )  # fmt: skip
+    data = out.read_bytes()
+    samples = struct.unpack(f"<{len(data) // 2}h", data)
+    seam = int(2.0 * 48000)
+    assert max(abs(x) for x in samples[seam - 2 : seam + 3]) < 200
+    assert max(abs(x) for x in samples[seam - 4800 : seam - 4700]) > 3000

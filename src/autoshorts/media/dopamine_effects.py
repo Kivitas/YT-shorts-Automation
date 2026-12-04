@@ -399,6 +399,27 @@ def build_split_separator_filter(
         return line_filter, output_label
 
 
+SEAM_FADE_SECONDS = 0.012  # each side of a jump-cut seam; inaudible but removes the click
+MAX_DECLICK_SEAMS = 60  # keep the filter expression short for very heavily cut clips
+
+
+def _seam_declick_filter(jump_cuts: Sequence[JumpCut]) -> str:
+    """Audio filter suffix that dips the volume to zero exactly at each post-cut seam.
+
+    ``aselect`` joins two audio fragments with a hard edge, which clicks when the waveform is not
+    at zero. A 12 ms V-shaped dip around every seam (``min`` of per-seam ramps, sample-accurate) removes the click
+    without audibly changing speech. Returns "" when there is nothing to fix.
+    """
+    seams = [t for t in _post_cut_seam_timestamps(jump_cuts) if t > 0.0][:MAX_DECLICK_SEAMS]
+    if not seams:
+        return ""
+    ramps = ",".join(f"clip(abs(t-{t:.3f})/{SEAM_FADE_SECONDS},0,1)" for t in seams)
+    expr = ramps if len(seams) == 1 else f"min({ramps})"
+    # aeval is sample-accurate (volume eval=frame only updates once per audio frame); val(ch)
+    # keeps every channel independent so stereo is not collapsed.
+    return f",aeval='val(ch)*{expr}':c=same"
+
+
 def build_jumpcut_select_filter(
     jump_cuts: Sequence[JumpCut],
     v_in: str = "v_in",
@@ -418,9 +439,10 @@ def build_jumpcut_select_filter(
     drop_conditions = [f"between(t,{cut.cut_start:.2f},{cut.cut_end:.2f})" for cut in jump_cuts]
     cond_str = "+".join(drop_conditions)
 
+    seam_fade = _seam_declick_filter(jump_cuts)
     filter_str = (
         f"[{v_in}]select='not({cond_str})',setpts=N/FRAME_RATE/TB[{v_out}]; "
-        f"[{a_in}]aselect='not({cond_str})',asetpts=N/SR/TB[{a_out}]"
+        f"[{a_in}]aselect='not({cond_str})',asetpts=N/SR/TB{seam_fade}[{a_out}]"
     )
     return filter_str, v_out, a_out
 
