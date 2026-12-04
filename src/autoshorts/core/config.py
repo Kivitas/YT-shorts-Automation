@@ -267,6 +267,9 @@ class VisualBrandingConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     layout_mode: str = "split_50_50"
+    # Clips only: render the source video itself (no Minecraft/Subway-Surfers gameplay panel).
+    clips_only: bool = False
+    clips_only_layout: str = "full_center_crop"  # or full_blur_bg
     color_grading: str = "none"
     watermark_text: str | None = None
     watermark_position: str = "top_right"  # top_right, top_left, bottom_right, bottom_center

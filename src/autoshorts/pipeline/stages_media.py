@@ -18,7 +18,7 @@ from autoshorts.core.render_spec import (
     RenderResult,
 )
 from autoshorts.decider.format_classifier import classify_format
-from autoshorts.decider.style import choose_style
+from autoshorts.decider.style import NO_GAMEPLAY_LAYOUTS, choose_style
 from autoshorts.edit_planner.edl_schema import create_empty_edl
 from autoshorts.media.ass_styler import is_audio_event_token, write_ass_file
 from autoshorts.media.audio_master import normalize_two_pass
@@ -375,6 +375,13 @@ class MediaMixin:
             else:
                 updated.append(w)
         return updated
+
+    def _clips_only(self, job: Any) -> bool:
+        """True when this job should render the source clip only (no gameplay background)."""
+        flag = getattr(job, "clips_only", None)
+        if isinstance(flag, bool):
+            return flag
+        return getattr(getattr(self.config, "branding", None), "clips_only", False) is True
 
     def _resolve_clip_words(
         self: Any,
@@ -752,6 +759,10 @@ class MediaMixin:
                     )
                     or getattr(getattr(self.config, "media", None), "layout_mode", None),
                     "config_style_preset": getattr(self.config.subtitles, "style_preset", "neon"),
+                    "clips_only": self._clips_only(job),
+                    "clips_only_layout": getattr(
+                        getattr(self.config, "branding", None), "clips_only_layout", None
+                    ),
                 }
             )
             style_preset = style_choice.style_preset
@@ -1340,6 +1351,9 @@ class MediaMixin:
                     layout_mode = "split_50_50"
             if layout_mode == CAM_GAMEPLAY_LAYOUT:
                 # Camera on top, gameplay from the source: no gameplay background is needed.
+                bg_file, bg_offset = None, None
+            elif layout_mode in NO_GAMEPLAY_LAYOUTS:
+                # Source video only (clips-only / blur / crop): never fetch a gameplay background.
                 bg_file, bg_offset = None, None
             else:
                 bg_fn = getattr(

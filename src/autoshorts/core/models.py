@@ -348,6 +348,7 @@ class Job(BaseModel):
         default=None, description="Target YouTube privacy status override"
     )
     layout_mode: str = "split_50_50"
+    clips_only: bool | None = None  # True: source video only, no gameplay panel
     render_method: str | None = Field(
         default=None, description="Per-job render method override (auto/raea/remotion/ffmpeg)"
     )

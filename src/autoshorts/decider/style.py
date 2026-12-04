@@ -38,6 +38,10 @@ DEFAULT_LAYOUT_MODE = "split_50_50"
 DEFAULT_STYLE_PRESET = "neon"
 NEUTRAL_BACKGROUND = "none"
 
+# Layouts that render the source video only (no Minecraft/Subway-Surfers gameplay panel).
+NO_GAMEPLAY_LAYOUTS = frozenset({"full_center_crop", "full_blur_bg", "cam_gameplay"})
+CLIPS_ONLY_DEFAULT_LAYOUT = "full_center_crop"
+
 # Decision sources beyond the records.py Literal. They are passed through
 # ``cast`` at runtime; records.py should extend DecisionSource to include them.
 _SOURCE_USER = "user"
@@ -87,6 +91,13 @@ def _resolve_layout(ctx: Mapping[str, Any]) -> tuple[str, str, str]:
     recipe = _recipe_value(ctx, "layout_mode")
     if recipe:
         return recipe, _SOURCE_RECIPE, "layout from analytics recipe"
+    if ctx.get("clips_only") is True:
+        # Clips-only mode: never a gameplay panel. A configured no-gameplay layout is kept.
+        wanted = _clean(ctx.get("clips_only_layout")) or CLIPS_ONLY_DEFAULT_LAYOUT
+        layout = cfg if cfg in NO_GAMEPLAY_LAYOUTS else wanted
+        if layout not in NO_GAMEPLAY_LAYOUTS:
+            layout = CLIPS_ONLY_DEFAULT_LAYOUT
+        return layout, _SOURCE_USER, "clips-only mode (source video only, no gameplay)"
     is_ranking = _clean(ctx.get("format_kind")) == "ranking"
     if _clean(ctx.get("source_kind")) == "talking_head" and not is_ranking:
         return TALKING_HEAD_LAYOUT, _SOURCE_HEURISTIC, "talking-head source"
@@ -133,7 +144,7 @@ def choose_style(job_context: Mapping[str, Any] | None) -> StyleChoice:
         job_id, duration_sec, format_kind ("ranking" or other), source_kind
         ("talking_head" or "gameplay"), job_layout_mode, job_style_preset
         (current job values; defaults count as unset), config_layout_mode,
-        config_style_preset, background_category, recipe ({"layout_mode",
+        config_style_preset, clips_only (bool), clips_only_layout, background_category, recipe ({"layout_mode",
         "style_preset"}).
     """
     try:
@@ -168,8 +179,10 @@ def choose_style(job_context: Mapping[str, Any] | None) -> StyleChoice:
 
 
 __all__ = [
+    "CLIPS_ONLY_DEFAULT_LAYOUT",
     "DEFAULT_LAYOUT_MODE",
     "DEFAULT_STYLE_PRESET",
+    "NO_GAMEPLAY_LAYOUTS",
     "SHORT_CLIP_PRESET",
     "SHORT_CLIP_SEC",
     "StyleChoice",

@@ -162,6 +162,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output layout (cam_gameplay = streamer cam on top, gameplay below)",
     )
     run_parser.add_argument(
+        "--clips-only",
+        action="store_true",
+        help=(
+            "Render just the clip: source video only, no Minecraft/Subway Surfers gameplay "
+            "panel (uses a full 9:16 center crop unless --layout full_blur_bg is given)."
+        ),
+    )
+    run_parser.add_argument(
         "--streamer-cam",
         action="store_true",
         help=(
@@ -484,6 +492,10 @@ def cmd_run(args: argparse.Namespace, config: Settings, state_manager: StateMana
         layout = "cam_gameplay"
     if layout:
         config.branding.layout_mode = layout
+    if getattr(args, "clips_only", False):
+        config.branding.clips_only = True
+        if layout in ("full_blur_bg", "full_center_crop"):
+            config.branding.clips_only_layout = layout
     pipeline = ShortsPipeline(
         config=config,
         state_manager=state_manager,
