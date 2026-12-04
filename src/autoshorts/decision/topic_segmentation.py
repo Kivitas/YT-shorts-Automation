@@ -15,6 +15,10 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+# How many standard deviations below the mean similarity a dip must be to count as a topic change.
+# Tuned with scripts/eval_topic_segmentation.py.
+CUTOFF_SPREADS = 0.75
+
 _TOKEN_RE = re.compile(r"[a-z0-9']+")
 
 _STOPWORDS = frozenset(
@@ -49,17 +53,19 @@ def _cosine(a: Counter[str], b: Counter[str]) -> float:
 
 
 def topic_shift_strengths(
-    segments: Sequence[Mapping[str, Any]], block: int = 6
+    segments: Sequence[Mapping[str, Any]], block: int = 8
 ) -> dict[int, float]:
     """Map segment index -> topic-shift strength in (0, 1] for segments that open a new topic.
 
     For every gap between segments the vocabulary of the ``block`` segments before it is compared
     with the ``block`` after it. Gaps whose similarity is a local minimum and clearly below the
     transcript average are topic boundaries; strength grows with how deep the dip is. Returns an
-    empty dict for transcripts too short to judge (fewer than ``2 * block`` segments).
+    empty dict for transcripts too short to judge (fewer than 8 segments). Defaults (block 8,
+    cutoff 0.75 sigma) come from the grid search in scripts/eval_topic_segmentation.py.
     """
     n = len(segments)
-    if n < 2 * block:
+    block = min(block, n // 2)  # shorter transcripts use a smaller comparison block
+    if block < 4:
         return {}
     bags = [Counter(content_tokens(str(s.get("text", "")))) for s in segments]
 
@@ -79,7 +85,7 @@ def topic_shift_strengths(
     spread = statistics.pstdev(values)
     if spread < 1e-6:
         return {}
-    cutoff = mean - 0.5 * spread
+    cutoff = mean - CUTOFF_SPREADS * spread
     out: dict[int, float] = {}
     for gap, sim in sims.items():
         if sim > cutoff:

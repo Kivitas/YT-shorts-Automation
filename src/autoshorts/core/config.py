@@ -226,6 +226,8 @@ class MediaConfig(BaseModel):
     preset: str = "veryfast"
     generate_lowres_preview: bool = True
     cookies_from_browser: str | None = None
+    # Nudge clip start/end onto nearby hard scene cuts so no neighbour-shot frames leak in.
+    scene_snap: bool = True
 
 
 def _check_norm_rect(value: tuple[float, float, float, float] | None, name: str):

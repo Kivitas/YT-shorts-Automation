@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Clips-only mode** (`--clips-only`, `branding.clips_only`, `Job.clips_only`): render just the source clip with no Minecraft/Subway Surfers gameplay panel; never fetches a gameplay background for no-gameplay layouts.
+- **Topic-aware clip identification** (`decision/topic_segmentation.py`, `decision/window_slicer.py`): TextTiling-style topic shifts, topic-seeded candidate windows, topic start/end bonuses, pause-aware ends, penalty for openers that refer back to unseen context, reaction-cue (laughter/"no way") scoring, and diverse clip selection (`max_text_similarity`). Parameters tuned with `scripts/eval_topic_segmentation.py`.
+- **Editing**: filler sounds ("um"/"uh") and stutters cut as dead air; sample-accurate 12 ms audio dip at every jump-cut seam (no clicks); clip start/end snapped onto nearby hard scene cuts (`media/scene_snap.py`, `media.scene_snap`).
+
+### Changed
+
+- Dashboard `app.js` split into ordered `static/js/*.js`; Wojak joke tables moved to JSON data files; swallowed exceptions now log tracebacks; ruff enforces S110; connectivity probe no longer treats blocked public DNS as offline (`AUTOSHORTS_CONNECTIVITY_PROBES`).
+
 ### Fixed
 
 - **Decision Maker, LayaRouter & SemIf heuristic scoring** (`decision/semif_engine.py`, `decision/orchestrator.py`, `decider/laya_router.py`): wired `LayaRouter` into `_heuristic_window_score`, `_format_hook_fallback`, and `_format_title_fallback`; added `_strip_leading_filler` to strip conversational openings (`"hey guys"`, `"welcome back"`, `"so basically"`, etc.) from fallback hooks and titles; updated `evaluate_heuristic` to reward numerical/statistical anchors and contrarian phrases while penalizing dangling trailing conjunctions/prepositions; and guarded `LayaRouter.patch_hook` against duplicate `"Stop scrolling:"` prefixes.

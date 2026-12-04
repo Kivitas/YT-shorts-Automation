@@ -36,6 +36,7 @@ from autoshorts.decision.window_slicer import (
     HOOK_FIRST_SCORE_BONUS,
     classify_semantic_hook,
     compute_narrative_completeness_score,
+    reaction_cue_count,
     select_non_overlapping_candidates,
 )
 
@@ -48,6 +49,8 @@ logger = logging.getLogger("autoshorts.decision.orchestrator")
 def _heuristic_window_score(text: str, duration: float) -> float:
     """Rule-based window score combining SemIf heuristic, semantic hook detection, and LayaRouter."""
     score = evaluate_heuristic(text, duration)
+    # Laughter/applause/"no way" style cues mark high-energy moments (max +0.08).
+    score = min(1.0, score + min(0.08, 0.04 * reaction_cue_count(text)))
     hook_info = classify_semantic_hook(text)
     if hook_info["is_hook"]:
         score = min(1.0, score + HOOK_FIRST_SCORE_BONUS)

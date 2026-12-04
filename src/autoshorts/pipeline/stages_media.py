@@ -606,6 +606,30 @@ class MediaMixin:
                 except Exception as opt_err:
                     logger.debug("Retention EDL optimization skipped: %s", opt_err)
 
+            # Scene-aware boundaries: no frames of the neighbouring shot at the clip edges.
+            if getattr(getattr(self.config, "media", None), "scene_snap", False) is True:
+                try:
+                    from autoshorts.media.scene_snap import detect_scene_cuts, snap_boundaries
+
+                    cuts = detect_scene_cuts(clip_path)
+                    if cuts and edl.hook_out_sec > edl.hook_in_sec:
+                        new_in, new_out = snap_boundaries(
+                            float(edl.hook_in_sec),
+                            float(edl.hook_out_sec),
+                            cuts,
+                            words=pre_words,
+                        )
+                        if (new_in, new_out) != (edl.hook_in_sec, edl.hook_out_sec):
+                            job.record_diagnostic(
+                                "scene_snap",
+                                cuts=len(cuts),
+                                hook_in=[edl.hook_in_sec, new_in],
+                                hook_out=[edl.hook_out_sec, new_out],
+                            )
+                            edl.hook_in_sec, edl.hook_out_sec = new_in, new_out
+                except Exception as snap_err:
+                    logger.debug("Scene snapping skipped: %s", snap_err, exc_info=True)
+
             # Re-apply caption corrections if EDL provided any
             if getattr(edl, "caption_corrections", None) and pre_words:
                 self._resolve_clip_words(job, use_cached_words=True)

@@ -167,3 +167,27 @@ def test_window_start_avoids_dependent_opener() -> None:
     windows = slice_transcript_windows(segs, min_duration_seconds=30, max_duration_seconds=60)
     assert windows
     assert not any(abs(w.start - 15.0) < 0.5 for w in windows if w.start < 16)
+
+
+def test_reaction_cues_raise_heuristic_score() -> None:
+    from autoshorts.decision.orchestrator import _heuristic_window_score
+    from autoshorts.decision.window_slicer import reaction_cue_count
+
+    assert reaction_cue_count("[Laughter] hahaha no way") == 3
+    assert reaction_cue_count("plain explanation of the topic") == 0
+    base = "The company lost money last year because costs grew."
+    excited = base + " [Laughter] No way!"
+    assert _heuristic_window_score(excited, 40.0) > _heuristic_window_score(base, 40.0)
+
+
+def test_topic_detection_f1_on_synthetic_benchmark() -> None:
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "eval_topic_segmentation.py"
+    spec = importlib.util.spec_from_file_location("eval_topic_segmentation", path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for noise in (0.3, 0.8):
+        assert mod.evaluate(8, 0.75, noise) >= 0.95

@@ -514,6 +514,22 @@ def compute_hook_curiosity_score(text: str) -> float:
     return classify_semantic_hook(text)["score"]
 
 
+_REACTION_CUE_RE = re.compile(
+    r"\[(?:laughter|laughs|applause|cheering|music)\]|\b(?:ha){2,}\b|\blol\b|\b(?:oh my god|no way|wait what|"
+    r"are you kidding|unbelievable|holy)\b",
+    re.IGNORECASE,
+)
+
+
+def reaction_cue_count(text: str) -> int:
+    """Audience/speaker reaction cues in a transcript ([Laughter], "hahaha", "no way", ...).
+
+    These mark high-energy moments, a text-only stand-in for audio energy that works before the
+    video is downloaded.
+    """
+    return len(_REACTION_CUE_RE.findall(text or ""))
+
+
 _DEPENDENT_OPENER_RE = re.compile(
     r"^\W*(?:as\s+(?:i|we)\s+(?:said|mentioned|discussed|saw|covered)|"
     r"like\s+(?:i|we)\s+(?:said|mentioned)|as\s+(?:you\s+can\s+see|mentioned|above)|"
@@ -1180,6 +1196,7 @@ __all__ = [
     "compute_window_heatmap_score",
     "generate_candidate_windows",
     "has_dependent_opener",
+    "reaction_cue_count",
     "overlaps_sponsor_segment",
     "select_non_overlapping_candidates",
     "slice_transcript_windows",
