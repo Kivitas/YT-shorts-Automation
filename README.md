@@ -512,6 +512,11 @@ python run.py
 # Process links directly from command line
 python run.py run --links "https://www.youtube.com/watch?v=..." --auto-upload
 
+# Clips only: just the clip (9:16 center crop), no Minecraft/Subway Surfers gameplay panel
+python run.py run --links "https://www.youtube.com/watch?v=..." --clips-only
+# ...or with the blurred 16:9 backdrop instead of a crop
+python run.py run --links "https://www.youtube.com/watch?v=..." --clips-only --layout full_blur_bg
+
 # One-time Edge authentication for YouTube Studio upload mode
 python run.py edge-login
 

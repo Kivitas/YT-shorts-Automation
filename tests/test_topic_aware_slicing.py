@@ -137,3 +137,33 @@ def test_optimizer_cuts_filler_word_with_short_gap() -> None:
     assert "filler word" in reasons
     um_start = next(s for w, s, _ in spec if w == "um")
     assert any(c.cut_start <= um_start + 0.1 and c.cut_end >= um_start + 0.1 for c in edl.jump_cuts)
+
+
+def test_dependent_opener_detection_and_completeness_penalty() -> None:
+    from autoshorts.decision.window_slicer import (
+        compute_narrative_completeness_score,
+        has_dependent_opener,
+    )
+
+    assert has_dependent_opener("As I said earlier, the market moves.")
+    assert has_dependent_opener("Anyway, here is the thing.")
+    assert has_dependent_opener("He told me to stop investing.")
+    assert not has_dependent_opener("Most people invest wrong. Here is why.")
+    assert not has_dependent_opener("")
+    standalone = compute_narrative_completeness_score("Most people invest wrong today.")
+    dependent = compute_narrative_completeness_score("As I said earlier, people invest wrong.")
+    assert dependent < standalone
+
+
+def test_window_start_avoids_dependent_opener() -> None:
+    segs = []
+    t = 0.0
+    for i in range(30):
+        text = (
+            "As I said before, this part continues." if i == 3 else f"Fact number {i} stands alone."
+        )
+        segs.append({"start": t, "end": t + 4.8, "text": text})
+        t += 5.0
+    windows = slice_transcript_windows(segs, min_duration_seconds=30, max_duration_seconds=60)
+    assert windows
+    assert not any(abs(w.start - 15.0) < 0.5 for w in windows if w.start < 16)

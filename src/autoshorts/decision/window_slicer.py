@@ -255,6 +255,7 @@ HOOK_FIRST_SCORE_BONUS = 0.10
 TOPIC_START_BONUS = 20.0  # start where a new topic begins
 TOPIC_END_BONUS = 20.0  # end right before the next topic begins
 TOPIC_INTERIOR_PENALTY = 14.0  # per strong topic change inside the window
+DEPENDENT_OPENER_PENALTY = 25.0  # start that refers back to context the viewer never saw
 PAUSE_END_MEDIUM_BONUS = 8.0  # speaker pauses >= 0.5 s after the last segment
 PAUSE_END_LONG_BONUS = 14.0  # speaker pauses >= 0.9 s after the last segment
 
@@ -513,6 +514,25 @@ def compute_hook_curiosity_score(text: str) -> float:
     return classify_semantic_hook(text)["score"]
 
 
+_DEPENDENT_OPENER_RE = re.compile(
+    r"^\W*(?:as\s+(?:i|we)\s+(?:said|mentioned|discussed|saw|covered)|"
+    r"like\s+(?:i|we)\s+(?:said|mentioned)|as\s+(?:you\s+can\s+see|mentioned|above)|"
+    r"going\s+back\s+to|back\s+to\s+(?:what|the)|anyway|so\s+yeah|that(?:'s|\s+is)\s+why|"
+    r"which\s+is\s+why|for\s+that\s+reason|in\s+that\s+case|"
+    r"(?:he|she|they|him|her|them)\b)",
+    re.IGNORECASE,
+)
+
+
+def has_dependent_opener(text: str) -> bool:
+    """True when text opens by pointing back at context the viewer never saw.
+
+    Examples: "As I said earlier...", "Anyway,", "That's why...", or a bare pronoun opener
+    ("He told me...") with no antecedent. Such a clip makes no sense played on its own.
+    """
+    return bool(text and _DEPENDENT_OPENER_RE.match(text.strip()))
+
+
 def compute_narrative_completeness_score(text: str) -> float:
     """Evaluate whether candidate window text resolves cleanly or cuts off mid-thought.
 
@@ -549,7 +569,9 @@ def compute_narrative_completeness_score(text: str) -> float:
         elif clean_last in (DANGLING_PREPOSITIONS | DANGLING_VERBS | DANGLING_ARTICLES):
             score -= 0.30
 
-    # 3. Check start of text for awkward mid-sentence fragment
+    # 3. Check start of text for awkward mid-sentence fragment or a dangling back-reference
+    if has_dependent_opener(stripped):
+        score -= 0.20
     if words:
         clean_first = re.sub(r"[^\w]", "", words[0].lower())
         if len(words) > 1 and clean_first in {"and", "but", "because", "so", "or", "which"}:
@@ -930,6 +952,8 @@ def slice_transcript_windows(
                     score += 15.0
 
             score += TOPIC_START_BONUS * topic_shifts.get(candidate_idx, 0.0)
+            if has_dependent_opener(segments[candidate_idx]["text"]):
+                score -= DEPENDENT_OPENER_PENALTY
 
             if hook_first and sentence_start:
                 score += _hook_first_bonus(segments, candidate_idx)
@@ -1155,6 +1179,7 @@ __all__ = [
     "compute_narrative_completeness_score",
     "compute_window_heatmap_score",
     "generate_candidate_windows",
+    "has_dependent_opener",
     "overlaps_sponsor_segment",
     "select_non_overlapping_candidates",
     "slice_transcript_windows",
