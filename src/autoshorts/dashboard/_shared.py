@@ -174,9 +174,13 @@ def enrich_job_dict(job: Job, cfg: Settings) -> dict[str, Any]:
     v_title = (
         job.video_metadata.title
         if job.video_metadata
-        else (job.custom_instructions or "AutoShort Clip")
+        else (job.source_label or job.custom_instructions or "AutoShort Clip")
     )
-    v_url = job.video_metadata.video_url if job.video_metadata else job.source_url
+    v_url = (
+        ""
+        if job.is_local_source
+        else (job.video_metadata.video_url if job.video_metadata else job.source_url)
+    )
     ch_url = job.video_metadata.channel_url if job.video_metadata else "https://youtube.com"
 
     hook = "Must Watch"

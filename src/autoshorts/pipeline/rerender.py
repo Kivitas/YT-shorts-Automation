@@ -11,6 +11,7 @@ from autoshorts.core.exceptions import AutoShortsError
 from autoshorts.core.job_lock import job_lock
 from autoshorts.core.models import Job, JobStatus, JumpCut
 from autoshorts.edit_planner.edl_schema import create_empty_edl
+from autoshorts.pipeline.clip_windows import clip_window_pending, validate_clip_window
 
 logger = logging.getLogger("autoshorts.pipeline")
 
@@ -38,6 +39,10 @@ class RerenderMixin:
         job = self.state_manager.get_job(job_id)
         if not job:
             raise AutoShortsError(f"Job {job_id} not found in state database")
+        if not job.selected_clips or not job.selected_clips[0].candidate:
+            raise AutoShortsError(f"Job {job_id} has no selected clip to re-render.")
+        candidate = job.selected_clips[0].candidate
+        validate_clip_window(job, candidate.start, candidate.end)
 
         # If job was in FAILED state, clear previous error message to allow fresh retry
         if job.status == JobStatus.FAILED:
@@ -54,6 +59,12 @@ class RerenderMixin:
             raise AutoShortsError(
                 f"Unknown layout_mode '{layout_override}'. Valid: {', '.join(get_args(LayoutMode))}"
             )
+        if overrides.get("clips_only") is not None and not isinstance(
+            overrides["clips_only"], bool
+        ):
+            raise AutoShortsError("clips_only must be true or false.")
+        if overrides.get("audio_cleanup") not in (None, "auto", "off"):
+            raise AutoShortsError("audio_cleanup must be auto or off.")
         method_override: str | None = None
         if overrides.get("render_method"):
             try:
@@ -77,6 +88,9 @@ class RerenderMixin:
             "privacy_status",
             "dopamine_level",
             "background_category",
+            "crop_focus",
+            "clips_only",
+            "audio_cleanup",
         ):
             if key in overrides and overrides[key] is not None:
                 try:
@@ -121,14 +135,21 @@ class RerenderMixin:
             "steps": [],
         }
         raw_path = Path(job.raw_video_path) if job.raw_video_path else None
-        if not raw_path or not raw_path.is_file():
+        new_window = clip_window_pending(job)
+        if new_window:
+            try:
+                with self._render_slot():
+                    job.status = JobStatus.SEMIF_EVALUATED
+                    self._run_download_stage(job)
+            except Exception as dl_err:
+                self._mark_failed(job, "download", dl_err)
+                raise
+            rerender_state["steps"].append("re_download")
+            raw_path = Path(job.raw_video_path) if job.raw_video_path else None
+        elif not raw_path or not raw_path.is_file():
             # Check work directory candidates (section_*.mp4 or *_raw.mp4)
             work_dir = pipeline_mod.get_work_dir() / job.id
-            candidates = (
-                list(work_dir.glob("section_*.mp4"))
-                + list(work_dir.glob("*_raw.mp4"))
-                + list(work_dir.glob(f"{job.id}*.mp4"))
-            )
+            candidates = list(work_dir.glob("section_*.mp4")) + list(work_dir.glob("*_raw.mp4"))
             found: Path | None = None
             for cand in candidates:
                 if cand.is_file() and cand.stat().st_size > 0:
@@ -171,12 +192,6 @@ class RerenderMixin:
                 )
             rerender_state["raw_source"] = str(raw_path)
 
-        if not job.selected_clips or not job.selected_clips[0].candidate:
-            raise AutoShortsError(
-                f"Job {job_id} has no selected clip/window recorded; cannot re-render "
-                "without a source window. Re-run the clipping pipeline instead."
-            )
-
         job.record_diagnostic("rerender", **rerender_state)
 
         # Reset status to allow stage transitions through valid state machine
@@ -186,7 +201,12 @@ class RerenderMixin:
         re_stage = "subtitles"
         try:
             with self._render_slot():
+                if new_window and job.edl is None:
+                    re_stage = "edit_planning"
+                    self._run_edl_stage(job)
+                    rerender_state["steps"].append("edit_planning")
                 # Re-run Stage 7: Subtitle (.ass) Generation (using cached aligned_words.json if present)
+                re_stage = "subtitles"
                 self._run_subtitles_stage(job, use_cached_words=True)
                 rerender_state["steps"].append("subtitles")
 
@@ -223,7 +243,7 @@ class RerenderMixin:
         work_dir = pipeline_mod.get_work_dir() / job_id
         aligned_words_cache = work_dir / "aligned_words.json"
         words: list[dict[str, Any]] = []
-        if aligned_words_cache.is_file():
+        if not clip_window_pending(job) and aligned_words_cache.is_file():
             try:
                 loaded = json.loads(aligned_words_cache.read_text(encoding="utf-8"))
                 if isinstance(loaded, list):
@@ -286,6 +306,8 @@ class RerenderMixin:
         if job.edl is None:
             job.edl = create_empty_edl()
         job.edl.jump_cuts = merged
+        if new_cuts:
+            job.record_diagnostic("studio_review", rerender_required=True)
         self.state_manager.save_job(job)
 
         return {

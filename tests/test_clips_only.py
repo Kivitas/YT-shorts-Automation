@@ -31,6 +31,31 @@ def test_clips_only_honours_blur_layout_and_configured_no_gameplay_layout() -> N
     assert bad.layout_mode in NO_GAMEPLAY_LAYOUTS
 
 
+def test_clips_only_rejects_unsafe_job_layout_and_recipe() -> None:
+    choice = choose_style(
+        {
+            "clips_only": True,
+            "job_layout_mode": "cam_gameplay",
+            "config_layout_mode": "split_50_50",
+            "clips_only_layout": "full_blur_bg",
+            "background_category": "minecraft",
+            "recipe": {"layout_mode": "split_70_30"},
+        }
+    )
+    assert choice.layout_mode == "full_blur_bg"
+    assert choice.background_category == "none"
+    assert (
+        choose_style(
+            {
+                "clips_only": True,
+                "job_layout_mode": "full_center_crop",
+                "config_layout_mode": "full_blur_bg",
+            }
+        ).layout_mode
+        == "full_center_crop"
+    )
+
+
 def test_cli_clips_only_flag_sets_config() -> None:
     from autoshorts.cli import build_parser
 

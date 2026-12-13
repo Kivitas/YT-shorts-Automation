@@ -539,11 +539,14 @@ async function refreshParallelStatus() {
 
 async function refreshJobs() {
   try {
-    const res = await fetch("/api/jobs");
+    const res = await fetch("/api/jobs?include_uploaded=true&limit=100");
     if (!res.ok) return;
     const data = await res.json();
-    _jobsCache = data.jobs || [];
-    renderJobs(_jobsCache);
+    const jobs = data.jobs || [];
+    if (JSON.stringify(jobs) !== JSON.stringify(_jobsCache)) renderJobs(jobs);
+    _jobsCache = jobs;
+    shortsSyncPublishJobs(_jobsCache);
+    shortsSyncReviewVideo(_jobsCache);
   } catch (err) {
     console.debug("Jobs refresh error:", err);
   }
@@ -623,24 +626,23 @@ function renderJobs(jobs) {
   }
 
   container.innerHTML = filteredJobs.map(job => {
-    const title = (job.video_metadata && job.video_metadata.title) ? job.video_metadata.title : (job.clip_title || job.source_url);
+    const title = shortsJobTitle(job);
     const channel = (job.video_metadata && job.video_metadata.channel) ? `by ${job.video_metadata.channel}` : "";
     const hasVideo = job.rendered_video_path || job.preview_video_path;
     const ytId = job.youtube_video_id || (job.upload_result && job.upload_result.video_id);
 
     // Actions Buttons
     let actions = "";
-    actions += `<button class="btn btn-secondary btn-sm" onclick="openEditJobModal('${job.id}')" title="Edit timeline, transcript, layout, and studio re-burn">✏️ Edit &amp; Studio Re-Burn</button>`;
+    actions += `<button class="btn btn-secondary btn-sm" onclick="openEditJobModal('${job.id}')">Edit clip</button>`;
 
     if (hasVideo) {
-      // encodeURIComponent leaves ' unencoded, so a title like x');... could break out of the JS string.
-      actions += `<button class="btn btn-secondary btn-sm" onclick="openPreview('${job.id}', '${encodeURIComponent(title).replace(/'/g, "%27")}')">▶ Preview</button>`;
+      actions += `<button class="btn btn-secondary btn-sm" onclick="reviewShort('${job.id}')">Preview</button>`;
     }
     if (ytId) {
       actions += `<a href="https://youtube.com/shorts/${ytId}" target="_blank" rel="noopener noreferrer" class="btn btn-yt btn-sm">▶ Open on YouTube ↗</a>`;
     }
-    if (job.status === "READY_FOR_REVIEW" || job.status === "SCHEDULED") {
-      actions += `<button class="btn btn-primary btn-sm" onclick="uploadNow('${job.id}')">🚀 Upload Now</button>`;
+    if (hasVideo && (job.status === "READY_FOR_REVIEW" || job.status === "SCHEDULED")) {
+      actions += `<button class="btn btn-primary btn-sm" onclick="openShortsPublish('${job.id}')">Publish</button>`;
     }
     if (job.status === "FAILED") {
       actions += `<button class="btn btn-secondary btn-sm" onclick="retryJob('${job.id}')">🔄 Retry</button>`;
@@ -883,8 +885,12 @@ async function applyJobTrim() {
   const jobId = document.getElementById("edit-job-id").value;
   if (!jobId) return;
 
-  const start = parseFloat(document.getElementById("edit-start-sec").value) || 0;
-  const end = parseFloat(document.getElementById("edit-end-sec").value) || 45;
+  const start = document.getElementById("edit-start-sec").valueAsNumber;
+  const end = document.getElementById("edit-end-sec").valueAsNumber;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end - start > 60) {
+    showToast("Enter a valid start and end for a clip up to 60 seconds.", "error");
+    return;
+  }
 
   const btn = document.getElementById("apply-trim-btn");
   if (btn) {
@@ -899,7 +905,8 @@ async function applyJobTrim() {
       body: JSON.stringify({ start_sec: start, end_sec: end }),
     });
     if (res.ok) {
-      showToast(`✓ Trim saved for #${jobId} (${(end - start).toFixed(1)}s)!`);
+      const result = await res.json();
+      showToast(result.rerender_required ? "Trim saved. Render changes to update the preview." : "Trim saved.", "success");
       refreshJobs();
     } else {
       const err = await res.json();
@@ -910,7 +917,7 @@ async function applyJobTrim() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "✂️ Save Trim Range";
+      btn.textContent = "Save trim range";
     }
   }
 }
@@ -1020,7 +1027,7 @@ async function rerenderJob() {
   const btn = document.getElementById("rerender-job-btn");
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⚡ Starting Fast Re-Burn...";
+    btn.textContent = "Rendering…";
   }
 
   const titleEl = document.getElementById("edit-clip-title") || document.getElementById("edit-job-title");
@@ -1037,26 +1044,18 @@ async function rerenderJob() {
   };
 
   try {
-    const res = await fetch(`/api/jobs/${jobId}/rerender`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (res.ok) {
-      showToast(`⚡ Fast Re-Burn initiated for #${jobId}! Skipping re-download...`);
-      closeEditJobModal();
-      refreshJobs();
-    } else {
-      const err = await res.json();
-      showToast("Re-burn failed: " + (err.detail || "Server error"));
-    }
+    const path = `/api/jobs/${encodeURIComponent(jobId)}`;
+    await shortsRequest(path, "PATCH", shortsEditorPayload(_jobsCache.find(job => job.id === jobId)));
+    await shortsRequest(`${path}/rerender`, "POST", payload);
+    showToast("Clip changes rendered.", "success");
+    closeEditJobModal();
+    refreshJobs();
   } catch (err) {
-    showToast("Network error re-burning job: " + err);
+    showToast(`Rendering failed: ${err.message}`, "error");
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "⚡ Fast Re-Burn Subtitles & Layout";
+      btn.textContent = "Render changes";
     }
   }
 }
@@ -1128,8 +1127,8 @@ function openEditJobModal(jobId) {
     startSec = job.edl.hook_in_sec || 0.0;
     endSec = job.edl.hook_out_sec;
   }
-  if (startInput) startInput.value = startSec.toFixed(1);
-  if (endInput) endInput.value = endSec.toFixed(1);
+  if (startInput) startInput.value = String(startSec);
+  if (endInput) endInput.value = String(endSec);
   updateTrimmerDuration();
 
   // Load A/B Title Variants & Candidate Clips Inspector
@@ -1141,7 +1140,8 @@ function openEditJobModal(jobId) {
   if (alteredToggle) alteredToggle.checked = !!job.altered_content;
   if (linkRelatedToggle) linkRelatedToggle.checked = job.link_related_video !== false;
   if (tagsInput) tagsInput.value = Array.isArray(job.custom_tags) ? job.custom_tags.join(", ") : (job.custom_tags || "");
-  if (publishAtInput) publishAtInput.value = job.publish_at || job.scheduled_time || "";
+  if (publishAtInput) publishAtInput.value = shortsLocalDateTime(job.publish_at);
+  shortsPopulateEditor(job);
 
   // Tab 2: Render EDL Jump cuts and zoom punch-ins
   renderEdlJumpCuts(job.edl && job.edl.jump_cuts ? job.edl.jump_cuts : []);
@@ -1311,8 +1311,8 @@ async function selectJobCandidateClip(jobId, candidateIndex, startSec, endSec) {
 
     const startInput = document.getElementById("edit-start-sec");
     const endInput = document.getElementById("edit-end-sec");
-    if (startInput && startSec !== undefined) startInput.value = Number(startSec).toFixed(1);
-    if (endInput && endSec !== undefined) endInput.value = Number(endSec).toFixed(1);
+    if (startInput && startSec !== undefined) startInput.value = String(startSec);
+    if (endInput && endSec !== undefined) endInput.value = String(endSec);
     updateTrimmerDuration();
 
     if (res.ok) {
@@ -1328,7 +1328,7 @@ async function selectJobCandidateClip(jobId, candidateIndex, startSec, endSec) {
         const activeTitle = (document.getElementById("edit-clip-title") && document.getElementById("edit-clip-title").value) || "";
         renderTitleVariants(data.title_variants, activeTitle);
       }
-      showToast(`✓ Switched job #${jobId} to Candidate Clip #${candidateIndex + 1}!`, "success");
+      showToast(data.rerender_required ? "Candidate selected. Render changes to update the preview." : "Candidate selected.", "success");
       loadJobCandidates(jobId, _jobsCache.find(j => j.id === jobId));
       refreshJobs();
     } else {
@@ -1413,32 +1413,24 @@ async function saveJobMetadata() {
     crop_focus: document.getElementById("edit-job-crop-focus") ? document.getElementById("edit-job-crop-focus").value : undefined,
     style_preset: document.getElementById("edit-style-preset") ? document.getElementById("edit-style-preset").value : undefined,
     color_grading: document.getElementById("edit-color-grading") ? document.getElementById("edit-color-grading").value : undefined,
-    watermark: document.getElementById("edit-watermark") ? document.getElementById("edit-watermark").value : undefined,
+    watermark_text: document.getElementById("edit-watermark") ? document.getElementById("edit-watermark").value : undefined,
     privacy_status: document.getElementById("edit-privacy-status") ? document.getElementById("edit-privacy-status").value : undefined,
     category_id: document.getElementById("edit-category-id") ? document.getElementById("edit-category-id").value : undefined,
   };
 
   try {
-    const res = await fetch(`/api/jobs/${jobId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (res.ok) {
-      showToast(`Updated metadata for #${jobId}!`);
-      closeEditJobModal();
-      refreshJobs();
-    } else {
-      const err = await res.json();
-      showToast("Update failed: " + (err.detail || "Server error"));
-    }
+    Object.assign(payload, shortsEditorPayload(_jobsCache.find(job => job.id === jobId)));
+    await shortsRequest(`/api/jobs/${encodeURIComponent(jobId)}`, "PATCH", payload);
+    showToast("Clip settings saved.", "success");
+    closeEditJobModal();
+    await refreshJobs();
+    if (document.getElementById("view-studio").dataset.shortsStep === "publish") loadShortsPublish();
   } catch (err) {
-    showToast("Error updating job: " + err);
+    showToast(`Could not save clip settings: ${err.message}`, "error");
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "💾 Save Metadata";
+      btn.textContent = "Save clip settings";
     }
   }
 }

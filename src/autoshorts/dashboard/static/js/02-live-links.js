@@ -465,17 +465,25 @@ function renderLinkResult(container, unit, accepted, text) {
 }
 
 async function submitJobs() {
+  let workflow;
+  try {
+    workflow = shortsSubmitSettings();
+  } catch (error) {
+    showToast(error.message, "error");
+    return;
+  }
   const units = [];
   const seenKeys = new Set();
-  splitLinkUnits(document.getElementById("links-input").value).forEach(unit => {
+  const links = workflow.fromApprovedSource ? "" : document.getElementById("links-input").value;
+  splitLinkUnits(links).forEach(unit => {
     const key = linkUnitKey(unit);
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
       units.push(unit);
     }
   });
-  if (units.length === 0) {
-    alert("Please enter at least one YouTube URL.");
+  if (units.length === 0 && !workflow.fromApprovedSource) {
+    showToast("Paste an authorized YouTube link or choose an approved source.", "error");
     return;
   }
 
@@ -545,11 +553,12 @@ async function submitJobs() {
     text_transform: textTransform,
     color_grading: colorGrading,
     progress_bar_position: progressBarPos,
-    watermark: watermarkText,
+    watermark_text: watermarkText,
     category_id: categoryId,
     crop_focus: cropFocus,
     skip_sponsors: skipSponsors,
     auto_trim_silence: autoTrimSilence,
+    ...workflow.payload,
   };
   const renderMethodEl = document.getElementById("render-method-select");
   const renderStrategyEl = document.getElementById("render-strategy-select");
@@ -570,17 +579,6 @@ async function submitJobs() {
     resultsBox.innerHTML = "";
     resultsBox.style.display = "block";
   }
-
-  let acceptedCount = 0;
-  let refusedCount = 0;
-
-  // Safeguard timeout to ensure button is never stuck on 'Submitting...'
-  const timeoutGuard = setTimeout(() => {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "⚡ Start Pipeline";
-    }
-  }, 12000);
 
   try {
     // Send all parsed link units together in one single batch request
@@ -606,11 +604,11 @@ async function submitJobs() {
     const count = Number(data.count) || jobsList.length;
 
     if (res.ok && (okFlag || count > 0)) {
-      acceptedCount = count || units.length;
+      const acceptedCount = count || units.length || 1;
       if (resultsBox) {
         if (jobsList.length > 0) {
           jobsList.forEach(j => {
-            renderLinkResult(resultsBox, j.source_url || j.id, true, `Job #${(j.id || "").slice(0, 8)} enqueued`);
+            renderLinkResult(resultsBox, workflow.fromApprovedSource ? workflow.sourceLabel : j.source_url || j.id, true, `Job #${(j.id || "").slice(0, 8)} enqueued`);
           });
         } else {
           units.forEach(u => {
@@ -619,10 +617,12 @@ async function submitJobs() {
         }
       }
       document.getElementById("links-input").value = "";
+      removeShortsSource();
       const previewContainer = document.getElementById("links-preview-container");
       if (previewContainer) previewContainer.style.display = "none";
       refreshJobs();
-      showToast(`Submitted ${acceptedCount} job(s) to pipeline!`);
+      selectShortsStep("review", true);
+      showToast(`${acceptedCount} ${acceptedCount === 1 ? "source" : "sources"} queued for clipping.`, "success");
     } else {
       const errMsg = (data && (data.detail || data.error)) || "Batch submission failed";
       const displayMsg = typeof errMsg === "object" ? JSON.stringify(errMsg) : String(errMsg);
@@ -638,9 +638,8 @@ async function submitJobs() {
     }
     showToast("Network error: " + err);
   } finally {
-    clearTimeout(timeoutGuard);
     btn.disabled = false;
-    btn.textContent = "⚡ Start Pipeline";
+    btn.textContent = "Generate Shorts";
   }
 }
 

@@ -290,7 +290,14 @@ def build_panels(
             ),
         ], None
     if mode == "full_center_crop":
-        return [_panel("source", (0, 0, width, height), src_dims, audio=True)], None
+        compose = request.extras.get("compose_kwargs") or {}
+        focus = compose.get("crop_focus")
+        crop = None
+        if focus in ("left", "right"):
+            visible_width = min(1.0, width * src_dims[1] / (height * src_dims[0]))
+            offset = 0.22 if focus == "left" else 0.78
+            crop = ((1.0 - visible_width) * offset, 0.0, visible_width, 1.0)
+        return [_panel("source", (0, 0, width, height), src_dims, crop=crop, audio=True)], None
     if mode == "pip_gameplay":
         pw, ph = round(width * 0.4), round(width * 0.4 * 16 / 9)
         return [
@@ -509,14 +516,24 @@ def build_props(
         media_dims[key] = (w, h)
 
     plan = _load_caption_plan(request.caption_track)
-    start = float(request.extras.get("start_sec", 0.0) or 0.0)
-    duration = float(
+    edl = request.edl or {}
+    start = max(0.0, float(request.extras.get("start_sec", edl.get("hook_in_sec", 0.0)) or 0.0))
+    hook_out = float(edl.get("hook_out_sec") or 0.0)
+    source_duration = float(infos["source"].get("duration") or 0.0)
+    available = max(source_duration - start, 0.0)
+    source_window = float(
         request.extras.get("duration_sec")
+        or (hook_out - start if hook_out > start else 0.0)
         or plan.get("durationSec")
-        or max(float(infos["source"].get("duration") or 0.0) - start, 0.0)
+        or available
         or DEFAULT_DURATION_SEC
     )
-    duration = max(duration, 0.5)
+    if source_duration and not available:
+        raise RenderFailedError("raea: the edit starts after the end of the source video")
+    if available:
+        source_window = min(available, source_window)
+    segments = _keep_segments(request.edl, start, source_window)
+    duration = sum(segment["end"] - segment["start"] for segment in segments)
     fps = max(int(request.fps), 1)
 
     panels, seam_y = build_panels(request, media_dims)
@@ -541,13 +558,13 @@ def build_props(
         "height": request.height,
         "fps": fps,
         "durationSec": round(duration, 3),
+        "sourceStartSec": start,
+        "sourceWindowSec": source_window,
         "durationInFrames": max(1, round(duration * fps)),
         "layout": mode,
         "mediaMode": media_mode,
         "media": media,
-        "segments": _segments_for_media(
-            _keep_segments(request.edl, start, duration), start if trim_window else 0.0
-        ),
+        "segments": _segments_for_media(segments, start if trim_window else 0.0),
         "panels": panels,
         "seamY": seam_y,
         "captions": _caption_props(request, plan),
@@ -776,8 +793,8 @@ class RaeaBackend:
     def _stage_media(self, request: RenderRequest, props: dict[str, Any], work: Path) -> None:
         """Build the edit mezzanines and place them in ``work/media`` under their static names."""
         fps = int(props["fps"])
-        start = float(request.extras.get("start_sec", 0.0) or 0.0)
-        duration = float(props["durationSec"])
+        start = float(props["sourceStartSec"])
+        duration = float(props["sourceWindowSec"])
         cache = MezzanineCache(work / "mezz", fps)
         for key, info in props["media"].items():
             src = Path(info["path"])

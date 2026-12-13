@@ -69,6 +69,11 @@ flowchart TD
 AutoShorts provides an all-in-one desktop studio operating on `http://localhost:8765`, styled with an ultramodern **Glassmorphic and Claymorphic UI**:
 
 ### 1. 🎬 Shorts Studio & Queue
+
+Use **Source → Review → Publish** to turn a YouTube link or an authorized video file into one or more Shorts. In **Campaigns**, save approved sources, required mentions and hashtags, disclosure settings, and collaborators. For an approved Frame.io share, attach the video file downloaded with permission. **Clip only** uses the source footage with vertical crop or source-derived blur, and **Audio cleanup** checks for steady electrical hum.
+
+The Publish step supports local export, regular upload and scheduling, and a handoff for native YouTube Shorts sounds and creator invites. Add the sound in the YouTube mobile Shorts editor and send creator invites in YouTube Studio. Track suggestions can use entered chart observations, with an optional verified global playlist feed configured in `.env`. [Campaign Shorts plan](docs/plan.md)
+
 - **Glassmorphic & Claymorphic Interface**: Sleek dark-mode aesthetic featuring frosted translucent glass surfaces (`backdrop-filter: blur`), subtle borders, tactile claymorphic elevation, and pastel accent glows.
 - **Smart Candidate Inspector**: Interactive candidate review modal displaying sliced windows, YouTube *"Most Replayed"* Heatmap retention curves (`0.0–1.0`), SponsorBlock ad/intro indicators, chapter markers, and hook curiosity scores.
 - **Dead-Air Silence Auto-Trimmer (`detect_dead_air_cuts`)**: One-click `✂️ Auto-Remove Silence` tool that scans transcript word gaps, converting pauses > 0.45s into seamless `JumpCut` edits and injecting dynamic `ZoomPunch` camera moves on high-emphasis moments.

@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from autoshorts import __version__
+from autoshorts.core.campaigns import CampaignStore
 from autoshorts.core.config import Settings, load_config
 from autoshorts.core.state_manager import StateManager
 from autoshorts.dashboard._shared import (
@@ -34,8 +35,10 @@ from autoshorts.dashboard._shared import (
     scheduler_worker,
 )
 from autoshorts.dashboard.routes.analytics import register_analytics
+from autoshorts.dashboard.routes.campaigns import register_campaigns
 from autoshorts.dashboard.routes.jobs import register_jobs
 from autoshorts.dashboard.routes.longform import register_longform
+from autoshorts.dashboard.routes.publishing import register_publishing
 from autoshorts.dashboard.routes.research import register_research
 from autoshorts.dashboard.routes.scheduler import register_scheduler
 from autoshorts.dashboard.routes.settings import register_settings
@@ -56,6 +59,7 @@ def create_app(
     cfg = config or load_config()
     state_mgr = state_manager or (pipeline.state_manager if pipeline else StateManager())
     pipe = pipeline or ShortsPipeline(config=cfg, state_manager=state_mgr)
+    campaigns = CampaignStore(state_mgr)
 
     from autoshorts.core.parallel_runner import ParallelJobExecutor
 
@@ -305,16 +309,19 @@ def create_app(
     app.state.brain_orchestrator = brain_orchestrator
 
     # Per-area routers, registered after every helper above is defined.
+    register_campaigns(app, campaigns=campaigns)
     register_jobs(
         app,
         _get_job_words_list=_get_job_words_list,
         _resolve_job_work_dir=_resolve_job_work_dir,
         _stream_video_range=_stream_video_range,
         cfg=cfg,
+        campaigns=campaigns,
         parallel_runner=parallel_runner,
         pipe=pipe,
         state_mgr=state_mgr,
     )
+    register_publishing(app, pipe=pipe, state_mgr=state_mgr)
     register_longform(app, _stream_video_range=_stream_video_range, cfg=cfg, state_mgr=state_mgr)
     register_research(
         app, brain_orchestrator=brain_orchestrator, cfg=cfg, pipe=pipe, state_mgr=state_mgr

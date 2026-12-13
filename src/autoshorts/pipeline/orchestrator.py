@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import logging
+import shutil
 import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +194,8 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
         links_input: str | Sequence[str] | Path,
         custom_instructions: str | None = None,
         dedupe: bool = True,
+        *,
+        job_options: dict[str, Any] | None = None,
     ) -> list[Job]:
         """Parse, validate, and enqueue raw links input into the SQLite database."""
         # Normalize lines: if line has ' : ' but no '|', convert to ' | ' for url_validator compatibility
@@ -222,18 +227,33 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
             dedupe=dedupe,
         )
 
-        jobs: list[Job] = []
-        for pl in parsed_links:
-            job = Job(
+        jobs = [
+            Job(
                 source_url=pl.canonical_url,
                 custom_instructions=pl.custom_instructions or pl.focus_prompt,
                 status=JobStatus.QUEUED,
+                **(job_options or {}),
             )
-            self.state_manager.save_job(job)
-            jobs.append(job)
+            for pl in parsed_links
+        ]
+        self.state_manager.save_jobs(jobs)
+        for job in jobs:
             logger.info("Enqueued job %s for %s", job.id, job.source_url)
 
         return jobs
+
+    def submit_local_source(
+        self, source: Path, *, custom_instructions: str | None, job_options: dict[str, Any]
+    ) -> list[Job]:
+        """Queue a media path already validated by the dashboard's media store."""
+        job = Job(
+            source_url=str(source),
+            origin_kind="local_file",
+            custom_instructions=custom_instructions,
+            **job_options,
+        )
+        self.state_manager.save_job(job)
+        return [job]
 
     # -------------------------------------------------------------------------
     # Execution & Lifecycle Orchestration
@@ -292,6 +312,8 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
         chyron_text: str | None = None,
     ) -> Job:
         job = self._resolve_job(job_or_id)
+        background_category = background_category or job.background_category
+        dopamine_level = dopamine_level or job.dopamine_level
 
         if style_preset is not None:
             job.style_preset = style_preset
@@ -335,6 +357,7 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
             coalescer.register_inflight_job(job.id)
 
         stage = "queued"
+        additional_clips: list[str] = []
         try:
             try:
                 # Stage 1: Metadata Fetch
@@ -359,6 +382,8 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
             finally:
                 if needs_semif:
                     coalescer.unregister_inflight_job(job.id)
+
+            additional_clips = self._ensure_additional_clips(job)
 
             # Stage 5: Downloader Precision Cut
             if job.status == JobStatus.SEMIF_EVALUATED:
@@ -394,9 +419,17 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
             # Stage 9: Upload / Schedule / Review (network only, no render slot)
             if job.status == JobStatus.READY_FOR_REVIEW:
                 stage = "upload"
-                if immediate_upload:
+                from autoshorts.uploader.handoff import automatic_upload_blocker
+
+                if automatic_upload_blocker(job, default_upload_mode=self.config.upload.mode):
+                    logger.info("Job %s is waiting for publishing review", job.id)
+                elif immediate_upload or job.immediate_upload_requested:
                     self._run_immediate_upload(job)
-                elif auto_upload or self.config.job_defaults.auto_approve:
+                elif auto_upload or (
+                    job.auto_upload_requested
+                    if job.auto_upload_requested is not None
+                    else self.config.job_defaults.auto_approve
+                ):
                     self._run_schedule_upload(job)
 
             return job
@@ -405,6 +438,79 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
             logger.exception("Job %s failed during pipeline execution", job.id)
             self._mark_failed(job, stage, e)
             raise
+        finally:
+            for clip_id in additional_clips:
+                try:
+                    self.process_job(
+                        clip_id,
+                        auto_upload=auto_upload,
+                        immediate_upload=immediate_upload,
+                        background_category=background_category,
+                        dopamine_level=dopamine_level,
+                        style_preset=style_preset,
+                        privacy_status=privacy_status,
+                        enable_chyron=enable_chyron,
+                        chyron_badge=chyron_badge,
+                        chyron_text=chyron_text,
+                    )
+                except Exception:
+                    logger.exception("Additional clip %s failed for job %s", clip_id, job.id)
+
+    def _ensure_additional_clips(self, job: Job) -> list[str]:
+        """Give each selected moment its own render and upload state."""
+        if not job.clips_per_video or job.clips_per_video == 1 or job.parent_job_id:
+            return []
+
+        from autoshorts.pipeline import get_work_dir
+
+        store = self.state_manager
+        work_dir = get_work_dir()
+        transcript = work_dir / job.id / "transcript.json"
+        pending = []
+        new_jobs = []
+        resumable = {
+            JobStatus.SEMIF_EVALUATED,
+            JobStatus.DOWNLOADING_SECTION,
+            JobStatus.SUBTITLES_GENERATED,
+        }
+        for index, clip in enumerate(job.selected_clips[1 : job.clips_per_video], start=1):
+            clip_id = sha256(f"{job.id}:clip:{index}".encode()).hexdigest()[:12]
+            existing = store.get_job(clip_id)
+            if existing:
+                if existing.status in resumable:
+                    pending.append(clip_id)
+                continue
+            now = datetime.now(UTC)
+            child = job.model_copy(
+                deep=True,
+                update={
+                    "id": clip_id,
+                    "parent_job_id": job.id,
+                    "clips_per_video": None,
+                    "status": JobStatus.SEMIF_EVALUATED,
+                    "selected_clips": [clip.model_copy(deep=True, update={"clip_index": 0})],
+                    "edl": None,
+                    "raw_video_path": None,
+                    "subtitles_path": None,
+                    "rendered_video_path": None,
+                    "preview_video_path": None,
+                    "thumbnail_path": None,
+                    "scheduled_time": None,
+                    "upload_result": None,
+                    "error_message": None,
+                    "diagnostics": {},
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            )
+            if transcript.is_file():
+                target = work_dir / child.id / transcript.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(transcript, target)
+            new_jobs.append(child)
+            pending.append(clip_id)
+        store.save_jobs(new_jobs)
+        return pending
 
     @contextmanager
     def _render_slot(self) -> Iterator[None]:

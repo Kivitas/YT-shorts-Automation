@@ -25,11 +25,27 @@ from autoshorts.uploader.description_builder import (
     build_short_description,
     build_short_title,
     build_viral_hashtags,
+    normalize_hashtags,
 )
 from autoshorts.uploader.errors import QuotaExceededError
+from autoshorts.uploader.handoff import (
+    apply_campaign_metadata,
+    automatic_upload_blocker,
+    handoff_state,
+    has_paid_promotion,
+    public_source_link,
+    publication_lock,
+    published_video_url,
+    select_job_uploader,
+    track_remote_upload,
+)
 from autoshorts.uploader.studio_playwright import PlaywrightStudioUploader
 from autoshorts.uploader.verifier import YouTubeVerifier
-from autoshorts.uploader.youtube_api import YouTubeApiUploader
+from autoshorts.uploader.youtube_api import (
+    YouTubeApiUploader,
+    build_upload_description,
+    build_upload_title,
+)
 
 logger = logging.getLogger("autoshorts.pipeline")
 
@@ -90,33 +106,74 @@ class UploadMixin:
             duration=45.0,
         )
 
-        title = build_short_title(
-            hook=sel.hook_text or sel.title or "Must Watch",
-            channel=meta.channel,
-            title=meta.title,
-            template=self.config.upload.title_template,
+        hook = sel.hook_text or sel.title or "Must Watch"
+        title = (
+            build_upload_title(job.publish_title)
+            if getattr(job, "publish_title", None)
+            else build_short_title(
+                hook=hook,
+                channel=meta.channel,
+                title=meta.title,
+                template=self.config.upload.title_template,
+            )
         )
 
-        desc = build_short_description(
-            title=meta.title,
-            channel=meta.channel,
-            channel_url=meta.channel_url,
-            video_url=meta.video_url,
-            hook=sel.hook_text or sel.title or "Watch this high retention excerpt!",
-            start=sel.candidate.start,
-            end=sel.candidate.end,
-            hashtags=build_viral_hashtags(
-                meta.title,
-                sel.hook_text or sel.title or "",
-                max_tags=MAX_TAGS_SHORTS,
-            ),
-            template=self.config.upload.description_template,
+        manual_hashtags = getattr(job, "publish_hashtags", None)
+        hashtags = (
+            manual_hashtags
+            if manual_hashtags is not None
+            else build_viral_hashtags(meta.title, hook, max_tags=MAX_TAGS_SHORTS)
         )
-
-        return title, desc
+        source_url = public_source_link(meta.video_url)
+        use_edited_metadata = (
+            getattr(job, "campaign", None) is not None
+            or getattr(job, "clips_only", None) is True
+            or manual_hashtags is not None
+            or not source_url
+        )
+        manual_description = getattr(job, "publish_description", None)
+        if manual_description is not None:
+            desc = build_upload_description(manual_description)
+            use_edited_metadata = True
+        elif use_edited_metadata:
+            attribution = (
+                f'Clip from "{meta.title}" by {meta.channel}.\n{source_url}' if source_url else ""
+            )
+            desc = "\n\n".join(part for part in (hook, attribution) if part)
+        else:
+            desc = build_short_description(
+                title=meta.title,
+                channel=meta.channel,
+                channel_url=meta.channel_url,
+                video_url=source_url,
+                hook=sel.hook_text or sel.title or "Watch this high retention excerpt!",
+                start=sel.candidate.start,
+                end=sel.candidate.end,
+                hashtags=hashtags,
+                template=self.config.upload.description_template,
+            )
+        publish_hashtags = normalize_hashtags(hashtags).split() if use_edited_metadata else None
+        return title, apply_campaign_metadata(job, desc, publish_hashtags)
 
     def _run_immediate_upload(self: Any, job: Job) -> UploadResult:
+        with publication_lock(job.id):
+            stored = self.state_manager.get_job(job.id)
+            mode = self.config.upload.mode
+            blocker = automatic_upload_blocker(stored, default_upload_mode=mode)
+            blocker = blocker or automatic_upload_blocker(job, default_upload_mode=mode)
+            if blocker:
+                raise UploadError(blocker)
+            return self._run_immediate_upload_locked(job)
+
+    def _run_immediate_upload_locked(self: Any, job: Job) -> UploadResult:
         import autoshorts.pipeline as pipeline_mod
+
+        use_uploader = select_job_uploader(
+            getattr(job, "upload_mode", None), self.uploader, self.config, self.quota_tracker
+        )
+        paid = has_paid_promotion(job)
+        if paid and isinstance(use_uploader, PlaywrightStudioUploader):
+            raise UploadError("Apply the paid promotion label in YouTube Studio before publishing.")
 
         title, desc = self._prepare_upload_metadata(job)
         try:
@@ -144,11 +201,10 @@ class UploadMixin:
             or getattr(self.config.upload, "privacy_status", "unlisted")
         )
 
-        use_uploader = self.uploader
         fell_back_to_studio = False
         is_yt_api = (
-            isinstance(self.uploader, YouTubeApiUploader)
-            or type(self.uploader).__name__ == "YouTubeApiUploader"
+            isinstance(use_uploader, YouTubeApiUploader)
+            or type(use_uploader).__name__ == "YouTubeApiUploader"
         )
 
         if (
@@ -156,6 +212,7 @@ class UploadMixin:
             and self.quota_tracker
             and not self.quota_tracker.can_upload()
             and fallback_mode == "studio"
+            and not paid
         ):
             logger.warning(
                 "Job %s: API quota exhausted before immediate upload. Falling back to YouTube Studio automation.",
@@ -229,8 +286,11 @@ class UploadMixin:
                     "publish_at": publish_at,
                     "thumbnail_path": thumbnail_path,
                 }
-                if link_related_video and getattr(job, "source_url", None):
-                    extra_upload_kwargs["related_video_url"] = job.source_url
+                related_video = public_source_link(getattr(job, "source_url", None))
+                if link_related_video and related_video:
+                    extra_upload_kwargs["related_video_url"] = related_video
+                if paid:
+                    extra_upload_kwargs["paid_product_placement"] = True
 
                 try:
                     sig = inspect.signature(use_uploader.upload)
@@ -243,10 +303,16 @@ class UploadMixin:
                 except Exception:
                     logger.debug("Ignored error", exc_info=True)
 
-                result = use_uploader.upload(**kwargs)
+                with track_remote_upload(job, use_uploader, self.state_manager):
+                    result = use_uploader.upload(**kwargs)
             except Exception as up_err:
                 is_quota_err = isinstance(up_err, (QuotaExceededError, QuotaExhaustedError))
-                if is_quota_err and fallback_mode == "studio" and not fell_back_to_studio:
+                if (
+                    is_quota_err
+                    and fallback_mode == "studio"
+                    and not fell_back_to_studio
+                    and not paid
+                ):
                     logger.warning(
                         "Job %s: Encountered quota exhaustion error (%s). Falling back to YouTube Studio automation.",
                         job.id,
@@ -265,9 +331,10 @@ class UploadMixin:
                         "altered_content": altered_content,
                         "publish_at": publish_at,
                     }
-                    if link_related_video and getattr(job, "source_url", None):
-                        studio_kwargs["related_video_url"] = job.source_url
-                    result = use_uploader.upload(**studio_kwargs)
+                    if link_related_video and related_video:
+                        studio_kwargs["related_video_url"] = related_video
+                    with track_remote_upload(job, use_uploader, self.state_manager):
+                        result = use_uploader.upload(**studio_kwargs)
                 else:
                     raise
 
@@ -284,6 +351,8 @@ class UploadMixin:
                 result.raw_response["fallback_reason"] = "quota_exhausted"
 
             job.upload_result = result
+            if published_video_url(job) and handoff_state(job).get("delivery_unknown"):
+                job.record_diagnostic("publish_handoff", delivery_unknown=False)
             self.state_manager.save_job(job)
 
             # Verification
@@ -387,6 +456,17 @@ class UploadMixin:
             raise
 
     def _run_schedule_upload(self: Any, job: Job) -> None:
+        with publication_lock(job.id):
+            mode = self.config.upload.mode
+            blocker = automatic_upload_blocker(
+                self.state_manager.get_job(job.id), default_upload_mode=mode
+            )
+            blocker = blocker or automatic_upload_blocker(job, default_upload_mode=mode)
+            if blocker:
+                raise UploadError(blocker)
+            self._run_schedule_upload_locked(job)
+
+    def _run_schedule_upload_locked(self: Any, job: Job) -> None:
         title, desc = self._prepare_upload_metadata(job)
         try:
             self._delivery_gate(job)

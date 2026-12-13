@@ -19,6 +19,7 @@ from autoshorts.dashboard._shared import (
 from autoshorts.dashboard.schemas import (
     SchedulerToggleRequest,
 )
+from autoshorts.uploader.handoff import automatic_upload_blocker
 
 
 def register_scheduler(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> None:
@@ -150,6 +151,13 @@ def register_scheduler(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> 
         immediately, bypassing interval delay while respecting daily/hourly caps.
         """
         target_job_id = (req.get("job_id") if isinstance(req, dict) else None) or job_id
+        mode = getattr(getattr(getattr(pipe, "config", cfg), "upload", None), "mode", None)
+
+        def upload_blocker(jid: str) -> str | None:
+            return automatic_upload_blocker(state_mgr.get_job(jid), default_upload_mode=mode)
+
+        if target_job_id and (blocker := upload_blocker(target_job_id)):
+            raise HTTPException(status_code=409, detail=blocker)
 
         # 1. Check pending scheduled slots
         pending = state_mgr.get_pending_scheduled_slots()
@@ -157,7 +165,9 @@ def register_scheduler(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> 
         if target_job_id:
             target_slot = next((s for s in pending if s.get("job_id") == target_job_id), None)
         elif pending:
-            target_slot = pending[0]
+            target_slot = next(
+                (slot for slot in pending if not upload_blocker(slot["job_id"])), None
+            )
 
         if target_slot:
             jid = target_slot["job_id"]
@@ -216,6 +226,9 @@ def register_scheduler(app: FastAPI, *, cfg: Any, pipe: Any, state_mgr: Any) -> 
                 for j in state_mgr.get_all_jobs()
                 if getattr(j, "status", None) == JobStatus.READY_FOR_REVIEW
             ]
+        candidates = [
+            job for job in candidates if not automatic_upload_blocker(job, default_upload_mode=mode)
+        ]
 
         if candidates:
             job = candidates[0]

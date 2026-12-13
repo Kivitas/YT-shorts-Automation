@@ -374,7 +374,9 @@ def client_and_pipe(tmp_path: Path):
     pipe.state_manager = state_mgr
     job = Job(id="rj1", source_url="https://youtube.com/watch?v=1234567890a")
     state_mgr.save_job(job)
-    pipe.submit_links.return_value = [job]
+    pipe.submit_links.side_effect = lambda **kwargs: [
+        job.model_copy(update=kwargs.get("job_options", {}))
+    ]
     app = create_app(pipeline=pipe, state_manager=state_mgr)
     return TestClient(app, base_url="http://localhost:8765"), pipe
 

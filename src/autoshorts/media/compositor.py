@@ -915,10 +915,13 @@ class FFmpegCompositor:
         built from config.branding.cam_layout; if no camera region is usable the render
         degrades to split_50_50 with a logged warning.
 
+        source_only_audio (keyword, via **kwargs): skip all added music and sound effects.
+
         Atomic write: renders to .tmp.mp4 first then renames via os.replace.
         """
         src, sub_path, dest = self._prepare_paths(source_clip, subtitles_path, output_path)
         job = kwargs.get("job")
+        source_only_audio = kwargs.get("source_only_audio") is True
         style = self._resolve_style(
             job=job,
             layout_mode=layout_mode,
@@ -951,6 +954,9 @@ class FFmpegCompositor:
         )
 
         preset, enable_ducking = self._resolve_preset(dopamine_level, style.bgm_path)
+        if source_only_audio:
+            preset = replace(preset, enable_music_ducking=False, enable_sfx=False)
+            enable_ducking = False
         encoder = self._get_encoder()
         chyron = self._resolve_chyron(
             enable_chyron=enable_chyron,
@@ -972,7 +978,11 @@ class FFmpegCompositor:
             cam=cam,
         )
         fonts_param = self._fonts_dir_param()
-        effective_release = self._resolve_ducking_release(rhythm_ducking_release, job)
+        effective_release = (
+            None
+            if source_only_audio
+            else self._resolve_ducking_release(rhythm_ducking_release, job)
+        )
         graph_edl = _edl_on_trimmed_timeline(edl, trim.hook_in)
 
         tmp_dest = dest.with_name(f".tmp_{job_id}_{dest.name}")

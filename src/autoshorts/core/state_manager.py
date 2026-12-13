@@ -235,12 +235,31 @@ class StateManager:
 
     def save_job(self, job: Job) -> None:
         """Insert or update a Job record atomically."""
+        self.save_jobs([job])
+
+    def save_jobs(self, jobs: list[Job]) -> None:
+        """Persist a validated batch together before workers can see it."""
+        if not jobs:
+            return
         with self._lock:
             conn = self._get_connection()
             try:
                 now_str = datetime.now(UTC).isoformat()
-                payload = job.model_dump_json()
-                conn.execute(
+                rows = [
+                    (
+                        job.id,
+                        job.source_url,
+                        job.status.value,
+                        job.custom_instructions,
+                        job.model_dump_json(),
+                        job.error_message,
+                        job.created_at.isoformat(),
+                        now_str,
+                    )
+                    for job in jobs
+                ]
+                conn.execute("BEGIN IMMEDIATE;")
+                conn.executemany(
                     """
                     INSERT INTO jobs (id, source_url, status, custom_instructions, payload_json, error_message, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -252,19 +271,13 @@ class StateManager:
                         error_message = excluded.error_message,
                         updated_at = excluded.updated_at;
                     """,
-                    (
-                        job.id,
-                        job.source_url,
-                        job.status.value,
-                        job.custom_instructions,
-                        payload,
-                        job.error_message,
-                        job.created_at.isoformat(),
-                        now_str,
-                    ),
+                    rows,
                 )
+                conn.commit()
             except Exception as e:
-                raise StateError(f"Failed to save job {job.id}: {e}") from e
+                if conn.in_transaction:
+                    conn.rollback()
+                raise StateError(f"Failed to save {len(jobs)} job(s): {e}") from e
             finally:
                 conn.close()
 
