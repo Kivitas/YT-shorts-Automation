@@ -18,7 +18,7 @@ from autoshorts.core.render_spec import (
     RenderResult,
 )
 from autoshorts.decider.format_classifier import classify_format
-from autoshorts.decider.style import NO_GAMEPLAY_LAYOUTS, choose_style
+from autoshorts.decider.style import NO_GAMEPLAY_LAYOUTS, choose_style, resolve_clips_only_layout
 from autoshorts.edit_planner.edl_schema import create_empty_edl
 from autoshorts.media.ass_styler import is_audio_event_token, write_ass_file
 from autoshorts.media.audio_master import normalize_two_pass
@@ -51,6 +51,8 @@ from autoshorts.media.render_dispatch import (
     coerce_method,
     render_with_fallback,
 )
+from autoshorts.media.source_audio import prepare_source_audio
+from autoshorts.pipeline.clip_windows import clip_window_pending, validate_clip_window
 from autoshorts.pipeline.common import _is_nonempty_file, _resolve_local_source
 
 logger = logging.getLogger("autoshorts.pipeline")
@@ -177,9 +179,14 @@ class MediaMixin:
             self.state_manager.save_job(job)
 
             sel = job.selected_clips[0]
+            validate_clip_window(job, sel.candidate.start, sel.candidate.end)
             work_dir = pipeline_mod.get_work_dir() / job.id
             # The work dir can be gone after cleanup, so create it before writing the cut.
             work_dir.mkdir(parents=True, exist_ok=True)
+            if clip_window_pending(job):
+                (work_dir / "aligned_words.json").unlink(missing_ok=True)
+                if not job.diagnostics["clip_window"].get("manual_trim"):
+                    job.edl = None
             raw_cut_path = work_dir / f"{job.id}_raw.mp4"
 
             # Check if job points to a pre-existing local source clip (skip download!)
@@ -194,48 +201,62 @@ class MediaMixin:
                     local_src,
                 )
                 action = "reused"
+                clip_dur = sel.candidate.duration
+                needs_trim = (
+                    clip_window_pending(job)
+                    or getattr(job, "source_end_seconds", None) is not None
+                    or sel.candidate.start > 0
+                    or (
+                        job.video_metadata is not None
+                        and job.video_metadata.duration > clip_dur + 0.001
+                    )
+                )
+                if local_src.resolve() == raw_cut_path.resolve() and needs_trim:
+                    raise DownloadError(
+                        "The original local media is required to cut a different range."
+                    )
                 if local_src.resolve() != raw_cut_path.resolve():
                     import shutil
 
                     action = "copied"
-                    clip_dur = sel.candidate.duration
-                    if sel.candidate.start > 0 or (
-                        job.video_metadata and job.video_metadata.duration > clip_dur + 1.0
-                    ):
-                        import subprocess
-
-                        ffmpeg_bin = get_ffmpeg_path()
+                    if needs_trim:
+                        temp_path = raw_cut_path.with_suffix(".partial.mp4")
                         trim_cmd = [
-                            ffmpeg_bin,
+                            get_ffmpeg_path(),
                             "-y",
+                            "-nostdin",
+                            "-v",
+                            "error",
                             "-ss",
                             str(sel.candidate.start),
-                            "-to",
-                            str(sel.candidate.end),
                             "-i",
                             str(local_src),
-                            "-c",
-                            "copy",
-                            str(raw_cut_path),
+                            "-t",
+                            str(clip_dur),
+                            "-map",
+                            "0:v:0",
+                            "-map",
+                            "0:a:0?",
+                            "-c:v",
+                            "libx264",
+                            "-preset",
+                            "veryfast",
+                            "-crf",
+                            "18",
+                            "-c:a",
+                            "aac",
+                            str(temp_path),
                         ]
                         try:
-                            # Stream copy is I/O bound; bound it so a hung ffmpeg cannot stall
-                            # a worker thread forever.
-                            res = subprocess.run(trim_cmd, capture_output=True, timeout=600)
-                        except subprocess.TimeoutExpired:
-                            raw_cut_path.unlink(missing_ok=True)
-                            res = subprocess.CompletedProcess(trim_cmd, 124, b"", b"timeout")
-                        if res.returncode != 0 or not raw_cut_path.is_file():
-                            logger.warning(
-                                "Job %s: Local stream-copy trim failed (code %s); falling back "
-                                "to a full copy of the source clip.",
-                                job.id,
-                                res.returncode,
-                            )
-                            shutil.copy2(str(local_src), str(raw_cut_path))
-                            action = "copied_full_fallback"
-                        else:
-                            action = "trimmed"
+                            subprocess.run(trim_cmd, capture_output=True, check=True, timeout=600)
+                            if not _is_nonempty_file(temp_path):
+                                raise DownloadError(
+                                    "The requested source range produced an empty cut."
+                                )
+                            temp_path.replace(raw_cut_path)
+                        finally:
+                            temp_path.unlink(missing_ok=True)
+                        action = "trimmed"
                     else:
                         shutil.copy2(str(local_src), str(raw_cut_path))
 
@@ -255,9 +276,16 @@ class MediaMixin:
             else:
                 if job.origin_kind is None:
                     job.origin_kind = "youtube"
-                # Call through the unchanged Downloader protocol, then read the attempt
-                # trace the implementation records on itself (absent on stubs).
-                self.downloader.download_section(
+                download = self.downloader.download_section
+                restricted = (
+                    getattr(job, "source_start_seconds", None) is not None
+                    or getattr(job, "source_end_seconds", None) is not None
+                )
+                if restricted and callable(
+                    getattr(type(self.downloader), "download_bounded_section", None)
+                ):
+                    download = self.downloader.download_bounded_section
+                download(
                     url=job.source_url,
                     start_sec=sel.candidate.start,
                     end_sec=sel.candidate.end,
@@ -284,6 +312,9 @@ class MediaMixin:
                 stage_id,
                 status="COMPLETED",
                 artifacts=artifacts,
+            )
+            job.record_diagnostic(
+                "download", start_seconds=sel.candidate.start, end_seconds=sel.candidate.end
             )
             self.state_manager.save_job(job)
             logger.info("Job %s: Precision cut saved to %s", job.id, job.raw_video_path)
@@ -383,6 +414,12 @@ class MediaMixin:
             return flag
         return getattr(getattr(self.config, "branding", None), "clips_only", False) is True
 
+    def _source_only_audio(self, job: Job) -> bool:
+        return self._clips_only(job) or getattr(job, "native_sound_mode", None) in (
+            "recommend",
+            "manual",
+        )
+
     def _resolve_clip_words(
         self: Any,
         job: Job,
@@ -451,14 +488,26 @@ class MediaMixin:
                         s_end = float(seg.get("end", s_start + float(seg.get("duration", 2.0))))
                         if s_end <= cand_start or s_start >= cand_end:
                             continue
-                        rel_start = max(0.0, s_start - cand_start)
-                        rel_end = min(dur, s_end - cand_start)
-                        seg_tokens = [
-                            t for t in seg.get("text", "").split() if not is_audio_event_token(t)
-                        ]
-                        if not seg_tokens or rel_end <= rel_start:
-                            continue
-                        t_words.extend(self._weighted_word_spread(seg_tokens, rel_start, rel_end))
+                        segment_words = seg.get("words") or self._weighted_word_spread(
+                            seg.get("text", "").split(), s_start, s_end
+                        )
+                        for word in segment_words:
+                            text = str(word.get("word") or word.get("text") or "").strip()
+                            first = float(word.get("start", 0.0))
+                            last = float(word.get("end", 0.0))
+                            if (
+                                text
+                                and not is_audio_event_token(text)
+                                and (cand_start <= first < last <= cand_end)
+                            ):
+                                t_words.append(
+                                    {
+                                        **word,
+                                        "word": text,
+                                        "start": first - cand_start,
+                                        "end": min(dur, last - cand_start),
+                                    }
+                                )
                     if t_words:
                         words = t_words
                         timing_source = "transcript_segments"
@@ -635,7 +684,12 @@ class MediaMixin:
                 self._resolve_clip_words(job, use_cached_words=True)
 
             # Wire LayaRhythmEngine if BGM track exists
-            if getattr(job, "bgm_path", None) and job.edl and job.edl.zoom_punch_ins:
+            if (
+                not self._source_only_audio(job)
+                and job.bgm_path
+                and job.edl
+                and job.edl.zoom_punch_ins
+            ):
                 try:
                     from autoshorts.media.rhythm_engine import LayaRhythmEngine
 
@@ -766,9 +820,16 @@ class MediaMixin:
             channel_credit = job.video_metadata.channel if job.video_metadata else None
             hook = sel.hook_text or (job.edl.recommended_hook if job.edl else "") or None
             hook_in = job.edl.hook_in_sec if (job.edl and job.edl.hook_in_sec > 0) else 0.0
-            total_dur = (
-                max(1.0, sel.candidate.duration - hook_in) if sel.candidate.duration else None
-            )
+            hook_out = sel.candidate.duration
+            if job.edl and job.edl.hook_out_sec > hook_in:
+                hook_out = min(hook_out, job.edl.hook_out_sec)
+            total_dur = max(1.0, hook_out - hook_in) if hook_out else None
+            if hook_out:
+                words = [
+                    {**word, "end": min(hook_out, word["end"])}
+                    for word in words
+                    if word["start"] < hook_out
+                ]
             jump_cuts = job.edl.jump_cuts if (job.edl and job.edl.jump_cuts) else None
             style_choice = choose_style(
                 {
@@ -819,7 +880,16 @@ class MediaMixin:
             ass_words: list[Any] = words
             engine_is_remotion = self._caption_engine() == "remotion"
             plan_written = False
-            if engine_is_remotion or self._remotion_plan_wanted(job):
+            remotion_plan = self._remotion_plan_wanted(job)
+            render_method, _ = self._render_settings(job)
+            raea_plan = render_method in (RenderMethod.RAEA, RenderMethod.AUTO) or (
+                "raea" in (job.render_variants or [])
+            )
+            caption_plan = work_dir / f"{job.id}_captions.json"
+            subtitle_diagnostic = job.diagnostics.get("subtitles")
+            if isinstance(subtitle_diagnostic, dict):
+                subtitle_diagnostic.pop("hook_only_ass", None)
+            if engine_is_remotion or remotion_plan or raea_plan:
                 # Word captions move to the Remotion track; ASS keeps the hook banner and credit.
                 timed_words, timeline_dur = build_caption_timeline(
                     words,
@@ -828,7 +898,7 @@ class MediaMixin:
                     total_duration_sec=total_dur,
                 )
                 write_caption_plan(
-                    work_dir / f"{job.id}_captions.json",
+                    caption_plan,
                     timed_words,
                     duration_sec=timeline_dur or float(sel.candidate.duration or 1.0),
                     style_preset=style_preset,
@@ -842,6 +912,8 @@ class MediaMixin:
                 plan_written = True
                 if engine_is_remotion:
                     ass_words = []
+            else:
+                caption_plan.unlink(missing_ok=True)
 
             ass_kwargs: dict[str, Any] = {
                 "output_path": ass_path,
@@ -876,7 +948,7 @@ class MediaMixin:
                 ass_kwargs.update(extra_ass_kwargs)
 
             write_ass_file(**ass_kwargs)
-            if plan_written and not engine_is_remotion and ass_words:
+            if plan_written and remotion_plan and not engine_is_remotion and ass_words:
                 # The Remotion render method needs a words-free ASS so word captions are not
                 # drawn twice; every other method keeps using the full ASS above.
                 hook_ass_path = ass_path.with_name(f"{ass_path.stem}_hook{ass_path.suffix}")
@@ -967,6 +1039,17 @@ class MediaMixin:
         import autoshorts.pipeline as pipeline_mod
 
         nonempty_fn = getattr(pipeline_mod, "_is_nonempty_file", _is_nonempty_file)
+
+        if job.selected_clips:
+            candidate = job.selected_clips[0].candidate
+            validate_clip_window(job, candidate.start, candidate.end)
+            if clip_window_pending(job):
+                download = job.diagnostics.get("download", {})
+                if (download.get("start_seconds"), download.get("end_seconds")) != (
+                    candidate.start,
+                    candidate.end,
+                ):
+                    raise AutoShortsError("Re-cut the selected source range before rendering.")
 
         raw = Path(job.raw_video_path) if job.raw_video_path else None
         if not nonempty_fn(raw):
@@ -1076,7 +1159,11 @@ class MediaMixin:
         )
 
     def _render_variants(
-        self: Any, job: Job, request: RenderRequest, output_dir: Path
+        self: Any,
+        job: Job,
+        request: RenderRequest,
+        output_dir: Path,
+        target_lufs: float | None = None,
     ) -> dict[str, Any]:
         """Render the extra methods of strategy 'variants' in parallel next to the master.
 
@@ -1105,6 +1192,8 @@ class MediaMixin:
             )
             try:
                 res = self._dispatch_render(req, coerce_method(name, RenderMethod.FFMPEG), False)
+                if target_lufs is not None:
+                    self._master_output_audio(job.id, res.output_path, target_lufs)
                 return name, {
                     "ok": True,
                     "path": str(res.output_path),
@@ -1118,6 +1207,16 @@ class MediaMixin:
             for name, info in pool.map(_one, extra):
                 results[name] = info
         return results
+
+    @staticmethod
+    def _master_output_audio(job_id: str, path: Path, target_lufs: float) -> None:
+        """Give the primary and alternate renders the same final loudness target."""
+        if not path.is_file():
+            return
+        try:
+            normalize_two_pass(path, path, target_lufs)
+        except Exception as err:
+            logger.warning("Job %s: two-pass loudness skipped: %s", job_id, err, exc_info=True)
 
     def _apply_remotion_captions(self: Any, job: Job, base_path: Path) -> Path:
         """Render the Remotion caption track and composite it onto the composed Short."""
@@ -1334,7 +1433,7 @@ class MediaMixin:
             dopamine = (
                 dopamine_level
                 or getattr(job, "dopamine_level", None)
-                or self.config.job_defaults.dopamine_level
+                or ("low" if self._clips_only(job) else self.config.job_defaults.dopamine_level)
             )
             # A stale "none" (from a preset) must not hide a real category the user picked.
             bg_chain = [
@@ -1360,6 +1459,13 @@ class MediaMixin:
                 or getattr(branding_cfg, "layout_mode", None)
                 or getattr(self.config.media, "layout_mode", "split_50_50")
             )
+            if self._clips_only(job):
+                layout_mode = resolve_clips_only_layout(
+                    getattr(job, "layout_mode", None),
+                    getattr(branding_cfg, "layout_mode", None)
+                    or getattr(self.config.media, "layout_mode", None),
+                    getattr(branding_cfg, "clips_only_layout", None),
+                )
             cam_layout = None
             requested_layout = layout_mode
             if layout_mode == CAM_GAMEPLAY_LAYOUT:
@@ -1409,10 +1515,23 @@ class MediaMixin:
             voice_boost = getattr(audio_cfg, "voice_boost", True)
             target_lufs = getattr(audio_cfg, "target_lufs", -14.0)
             crop_focus = getattr(job, "crop_focus", None) or "center"
+            source_only_audio = self._source_only_audio(job)
+            work_dir = pipeline_mod.get_work_dir() / job.id
+            source_audio = prepare_source_audio(
+                Path(job.raw_video_path),  # type: ignore[arg-type]
+                work_dir,
+                mode=getattr(job, "audio_cleanup", "auto"),
+            )
+            job.record_diagnostic(
+                "audio_cleanup",
+                status=source_audio.status,
+                frequencies_hz=list(source_audio.frequencies_hz),
+                source_only_audio=source_only_audio,
+            )
 
             comp_kwargs: dict[str, Any] = {
                 "job_id": job.id,
-                "source_clip": Path(job.raw_video_path),  # type: ignore[arg-type]
+                "source_clip": source_audio.path,
                 "edl": job.edl,
                 "background_path": bg_file,
                 "background_offset": bg_offset,
@@ -1425,7 +1544,8 @@ class MediaMixin:
                 # Ranking edit: no gameplay panel, captions plus the rank-card overlay.
                 comp_kwargs["background_path"] = None
                 comp_kwargs["subtitles_path"] = ranking_subs
-                layout_mode = "full_center_crop"
+                if not self._clips_only(job):
+                    layout_mode = "full_center_crop"
                 cam_layout = None
                 bg_file, bg_offset = None, None
 
@@ -1450,7 +1570,7 @@ class MediaMixin:
             )
             if chyron_subs is not None:
                 comp_kwargs["subtitles_path"] = chyron_subs
-            bgm_file = getattr(job, "bgm_path", None)
+            bgm_file = None if source_only_audio else getattr(job, "bgm_path", None)
             duck_release_ms: int | None = None
             if bgm_file:
                 try:
@@ -1483,6 +1603,7 @@ class MediaMixin:
                 "bg_music_volume": getattr(job, "bgm_volume", None),
                 "crop_focus": crop_focus,
                 "bg_music_path": bgm_file,
+                "source_only_audio": source_only_audio,
                 "rhythm_ducking_release": duck_release_ms,
                 "duck_release_ms": duck_release_ms,
                 "enable_chyron": chyron_info.get("enable_chyron", False),
@@ -1502,15 +1623,16 @@ class MediaMixin:
                 comp_kwargs.update(extra_comp)
 
             # Dispatch the render through the method chain (raea -> remotion -> ffmpeg).
+            job.diagnostics.pop("render_variants", None)
             render_method, render_fallback = self._render_settings(job)
-            plan_path = pipeline_mod.get_work_dir() / job.id / f"{job.id}_captions.json"
+            plan_path = work_dir / f"{job.id}_captions.json"
             hook_info = (
                 job.diagnostics.get("subtitles") if isinstance(job.diagnostics, dict) else None
             )
             hook_ass = hook_info.get("hook_only_ass") if isinstance(hook_info, dict) else None
             render_request = RenderRequest(
                 job_id=job.id,
-                source_video=Path(job.raw_video_path),  # type: ignore[arg-type]
+                source_video=source_audio.path,
                 output_path=master_path,
                 layout_mode=str(layout_mode),
                 cam_layout=cam_layout,
@@ -1525,8 +1647,13 @@ class MediaMixin:
                     "watermark_opacity": watermark_opacity,
                     "progress_bar_position": progress_bar_position,
                     "progress_bar_color": progress_bar_color,
+                    "style_preset": getattr(job, "style_preset", "neon"),
                 },
-                extras={"compose_kwargs": comp_kwargs, "hook_only_ass": hook_ass},
+                extras={
+                    "compose_kwargs": comp_kwargs,
+                    "hook_only_ass": hook_ass,
+                    "hook_text": sel.hook_text or (job.edl.recommended_hook if job.edl else ""),
+                },
             )
             variant_results: dict[str, Any] = {}
             variant_thread = None
@@ -1536,7 +1663,9 @@ class MediaMixin:
                 def _run_variants() -> None:
                     try:
                         variant_results.update(
-                            self._render_variants(job, render_request, output_dir)
+                            self._render_variants(
+                                job, render_request, output_dir, float(target_lufs)
+                            )
                         )
                     except Exception as var_err:  # never lose the primary render over a variant
                         logger.warning(
@@ -1618,15 +1747,8 @@ class MediaMixin:
                     }
                 job.record_diagnostic("render_variants", **variant_results)
             job.rendered_video_path = str(final_path)
+            self._master_output_audio(job.id, Path(final_path), float(target_lufs))
             # Informational only: the ffmpeg-skill delivery check never changes the job status.
-            # Two-pass loudness on the finished file (video is copied, audio re-encoded).
-            # A failure here keeps the single-pass audio; it never fails the job.
-            try:
-                normalize_two_pass(Path(final_path), Path(final_path), float(target_lufs))
-            except Exception as loud_err:
-                logger.warning(
-                    "Job %s: two-pass loudness skipped: %s", job.id, loud_err, exc_info=True
-                )
             delivery = check_delivery(Path(final_path))
             job.record_diagnostic("delivery", ok=delivery["ok"], issues=delivery["issues"])
 
@@ -1705,6 +1827,11 @@ class MediaMixin:
             if job.status not in (JobStatus.COMPOSITING, JobStatus.READY_FOR_REVIEW):
                 job.status = JobStatus.COMPOSITING
             job.transition_to(JobStatus.READY_FOR_REVIEW)
+            if clip_window_pending(job):
+                job.record_diagnostic("clip_window", pending=False)
+            review = job.diagnostics.get("studio_review")
+            if isinstance(review, dict) and review.get("rerender_required") is True:
+                job.record_diagnostic("studio_review", rerender_required=False)
             self.state_manager.record_stage_complete(
                 stage_id,
                 status="COMPLETED",

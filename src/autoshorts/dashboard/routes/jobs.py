@@ -7,14 +7,26 @@ from __future__ import annotations
 
 import asyncio
 import json
-import math
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 
-from autoshorts.core.models import ClipSelection, EditDecisionList, Job, JobStatus
+from autoshorts.core.campaigns import CampaignStore
+from autoshorts.core.exceptions import UploadError
+from autoshorts.core.job_lock import JobLockedError, job_lock
+from autoshorts.core.models import (
+    ClipCandidate,
+    ClipSelection,
+    EditDecisionList,
+    Job,
+    JobStatus,
+    JumpCut,
+    ZoomPunchIn,
+)
 from autoshorts.dashboard._shared import (
     _SAFE_JOB_ID_RE,
     _SAFE_SNAPSHOT_ID_RE,
@@ -28,13 +40,39 @@ from autoshorts.dashboard._shared import (
     enrich_job_dict,
     generate_title_variants,
     logger,
-    set_job_attr,
 )
 from autoshorts.dashboard.schemas import (
     JobPatchRequest,
     JobSubmitRequest,
     StoryJobRequest,
 )
+from autoshorts.dashboard.shorts_setup import (
+    resolve_submission,
+    review_updates,
+    validate_collaboration,
+)
+from autoshorts.pipeline.clip_windows import (
+    clip_window_pending,
+    mark_clip_window_changed,
+    validate_clip_window,
+)
+from autoshorts.uploader.handoff import automatic_upload_blocker, handoff_state, publication_lock
+
+
+def _check_clip_editable(job: Job) -> None:
+    if (
+        job.status
+        not in {
+            JobStatus.READY_FOR_REVIEW,
+            JobStatus.FAILED,
+            JobStatus.SEMIF_EVALUATED,
+        }
+        or job.upload_result is not None
+        or handoff_state(job).get("delivery_unknown")
+    ):
+        raise HTTPException(
+            status_code=409, detail="This clip is currently unavailable for timeline edits."
+        )
 
 
 def register_jobs(
@@ -44,128 +82,73 @@ def register_jobs(
     _resolve_job_work_dir: Any,
     _stream_video_range: Any,
     cfg: Any,
+    campaigns: CampaignStore,
     parallel_runner: Any,
     pipe: Any,
     state_mgr: Any,
 ) -> None:
     """Routes for the jobs area (moved verbatim from create_app)."""
 
+    @contextmanager
+    def lock_current_job(job_id: str, *, protect_publish: bool = False):
+        if not _SAFE_JOB_ID_RE.fullmatch(job_id):
+            raise HTTPException(400, "Invalid job id")
+        if state_mgr.get_job(job_id) is None:
+            raise HTTPException(404, f"Job {job_id} not found")
+        try:
+            guard = publication_lock(job_id) if protect_publish else nullcontext()
+            with job_lock(_resolve_job_work_dir(job_id), job_id), guard:
+                job = state_mgr.get_job(job_id)
+                if job is None:
+                    raise HTTPException(404, f"Job {job_id} not found")
+                yield job
+        except (JobLockedError, UploadError) as exc:
+            raise HTTPException(
+                409, "This clip is being processed. Try again when it finishes."
+            ) from exc
+
     @app.post("/api/jobs/submit")
     async def submit_jobs(
         req: JobSubmitRequest, background_tasks: BackgroundTasks
     ) -> dict[str, Any]:
         """Submit links, parse them, and kick off background processing."""
-        if not req.links.strip():
-            raise HTTPException(status_code=400, detail="No links provided")
-
+        from autoshorts.core.exceptions import InvalidURLError
         from autoshorts.media.render_dispatch import parse_methods
 
         try:
             req_methods = parse_methods(req.render_method) if req.render_method else []
             req_method_list = parse_methods(req.render_methods) if req.render_methods else []
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        if req.render_strategy is not None:
-            req.render_strategy = req.render_strategy.strip().lower() or None
-        if req.render_strategy and req.render_strategy not in (
-            "single",
-            "round_robin",
-            "variants",
-        ):
-            raise HTTPException(
-                status_code=400,
-                detail="render_strategy must be single, round_robin or variants",
-            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        strategy = req.render_strategy.strip().lower() if req.render_strategy else None
+        if strategy and strategy not in ("single", "round_robin", "variants"):
+            raise HTTPException(400, "render_strategy must be single, round_robin or variants")
         _validate_layout_mode(req.layout_mode)
-
-        if req.upload_mode:
-            cfg.upload.mode = req.upload_mode
-            if pipe and pipe.config:
-                pipe.config.upload.mode = req.upload_mode
-                if req.upload_mode == "studio":
-                    from autoshorts.uploader.studio_playwright import PlaywrightStudioUploader
-
-                    pipe.uploader = PlaywrightStudioUploader(config=pipe.config)
-                elif req.upload_mode == "local":
-                    from autoshorts.uploader.local_exporter import LocalExportUploader
-
-                    pipe.uploader = LocalExportUploader()
-                elif req.upload_mode in ("api", "youtube"):
-                    from autoshorts.uploader.youtube_api import YouTubeApiUploader
-
-                    try:
-                        pipe.uploader = YouTubeApiUploader(
-                            config=pipe.config,
-                            quota_tracker=pipe.quota_tracker,
-                        )
-                    except Exception as e:
-                        logger.warning(
-                            "Could not switch to YouTube API uploader: %s", e, exc_info=True
-                        )
-                if hasattr(pipe, "scheduler") and pipe.scheduler is not None:
-                    pipe.scheduler.uploader = pipe.uploader
-
-        if req.privacy_status:
-            cfg.upload.privacy_status = req.privacy_status
-            cfg.upload.default_privacy_status = req.privacy_status
-            if pipe and pipe.config:
-                pipe.config.upload.privacy_status = req.privacy_status
-                pipe.config.upload.default_privacy_status = req.privacy_status
-
-        if req.style_preset:
-            cfg.subtitles.style_preset = req.style_preset
-            if pipe and pipe.config:
-                pipe.config.subtitles.style_preset = req.style_preset
-
-        from autoshorts.core.exceptions import InvalidURLError
+        links, local_source, options = resolve_submission(req, campaigns)
 
         try:
-            jobs = pipe.submit_links(
-                links_input=req.links,
-                custom_instructions=req.custom_instructions,
-            )
-        except InvalidURLError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
+            if local_source is not None:
+                jobs = pipe.submit_local_source(
+                    local_source,
+                    custom_instructions=req.custom_instructions,
+                    job_options=options,
+                )
+            else:
+                jobs = pipe.submit_links(
+                    links_input=links,
+                    custom_instructions=req.custom_instructions,
+                    job_options=options,
+                )
+        except InvalidURLError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
-        # Forward any custom customization fields onto each Job
-        for job in jobs:
-            for field_name in (
-                "layout_mode",
-                "style_preset",
-                "color_grading",
-                "watermark_text",
-                "watermark_position",
-                "progress_bar_position",
-                "text_transform",
-                "subtitle_position",
-                "hook_banner_style",
-                "enable_emojis",
-                "category_id",
-                "altered_content",
-                "custom_tags",
-                "auto_pin_comment",
-                "pin_comment_text",
-                "link_related_video",
-                "related_video_url",
-                "publish_at",
-                "channel_profile_id",
-                "privacy_status",
-                "crop_focus",
-                "auto_trim_silence",
-                "skip_sponsors",
-            ):
-                val = getattr(req, field_name, None)
-                if val is not None:
-                    set_job_attr(job, field_name, val)
-            state_mgr.save_job(job)
-
-        if req_methods or req_method_list or req.render_strategy:
+        if req_methods or req_method_list or strategy:
             try:
                 pipe._assign_render_methods(
                     jobs,
                     req.render_method,
                     [m.value for m in req_method_list] or None,
-                    req.render_strategy,
+                    strategy,
                 )
             except Exception as e:
                 raise HTTPException(status_code=400, detail=str(e)) from e
@@ -185,7 +168,7 @@ def register_jobs(
         return {
             "success": True,
             "count": len(jobs),
-            "jobs": [j.model_dump() for j in jobs],
+            "jobs": [enrich_job_dict(job, cfg) for job in jobs],
         }
 
     @app.post("/api/stories")
@@ -299,88 +282,84 @@ def register_jobs(
         }
 
     @app.patch("/api/jobs/{job_id}")
-    async def update_job(job_id: str, req: JobPatchRequest) -> dict[str, Any]:
+    def update_job(job_id: str, req: JobPatchRequest) -> dict[str, Any]:
         """Update editable metadata of a job prior to rendering or upload."""
-        job = state_mgr.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-
-        _validate_layout_mode(req.layout_mode)
-        if req.custom_instructions is not None:
-            job.custom_instructions = req.custom_instructions
-
-        if job.selected_clips:
-            for sel in job.selected_clips:
-                if req.clip_title is not None:
-                    sel.title = req.clip_title
-                if req.hook_text is not None:
-                    sel.hook_text = req.hook_text
-                if req.background_category is not None:
-                    sel.background_style = req.background_category
-
-        if job.edl:
-            if req.clip_title is not None:
-                job.edl.recommended_title = req.clip_title
-            if req.hook_text is not None:
-                job.edl.recommended_hook = req.hook_text
-            if req.background_category is not None and req.background_category in (
-                "minecraft",
-                "subway",
-                "auto",
+        with lock_current_job(job_id, protect_publish=True) as job:
+            if job.status in {
+                JobStatus.SCHEDULED,
+                JobStatus.UPLOADING,
+                JobStatus.VERIFYING,
+                JobStatus.COMPLETED,
+                JobStatus.CLEANED,
+            }:
+                raise HTTPException(409, "This clip can no longer be edited")
+            options, needs_rerender = review_updates(req, job)
+            handoff = handoff_state(job)
+            if handoff.get("delivery_unknown"):
+                raise HTTPException(
+                    409, "Check YouTube for the previous upload before editing this clip"
+                )
+            if any(
+                key in options and options[key] != getattr(job, key)
+                for key in ("native_sound_mode", "native_sound_track", "native_sound_region")
             ):
-                job.edl.background_style_recommendation = req.background_category
-        elif not job.selected_clips and (
-            req.clip_title or req.hook_text or req.background_category
-        ):
-            bg_cat = (
-                req.background_category
-                if req.background_category in ("minecraft", "subway", "auto")
-                else "minecraft"
-            )
-            job.edl = EditDecisionList(
-                recommended_title=(req.clip_title or "")[:60],
-                recommended_hook=(req.hook_text or "")[:100],
-                background_style_recommendation=bg_cat,
-            )
+                handoff.pop("sound_status", None)
+            if any(
+                key in options and options[key] != getattr(job, key)
+                for key in ("collaborators", "native_collaboration")
+            ):
+                handoff.pop("invites", None)
+            _validate_layout_mode(req.layout_mode)
+            if req.custom_instructions is not None:
+                job.custom_instructions = req.custom_instructions
 
-        # Forward any custom customization fields onto the Job
-        for field_name in (
-            "layout_mode",
-            "style_preset",
-            "color_grading",
-            "watermark_text",
-            "watermark_position",
-            "progress_bar_position",
-            "text_transform",
-            "subtitle_position",
-            "hook_banner_style",
-            "enable_emojis",
-            "category_id",
-            "altered_content",
-            "custom_tags",
-            "auto_pin_comment",
-            "pin_comment_text",
-            "link_related_video",
-            "related_video_url",
-            "publish_at",
-            "channel_profile_id",
-            "privacy_status",
-            "crop_focus",
-            "auto_trim_silence",
-            "skip_sponsors",
-        ):
-            val = getattr(req, field_name, None)
-            if val is not None:
-                set_job_attr(job, field_name, val)
+            if job.selected_clips:
+                for sel in job.selected_clips:
+                    if req.clip_title is not None:
+                        sel.title = req.clip_title
+                    if req.hook_text is not None:
+                        sel.hook_text = req.hook_text
+                    if req.background_category is not None:
+                        sel.background_style = req.background_category
 
-        job.updated_at = datetime.now(UTC)
-        state_mgr.save_job(job)
+            if job.edl:
+                if req.clip_title is not None:
+                    job.edl.recommended_title = req.clip_title
+                if req.hook_text is not None:
+                    job.edl.recommended_hook = req.hook_text
+                if req.background_category is not None and req.background_category in (
+                    "minecraft",
+                    "subway",
+                    "auto",
+                ):
+                    job.edl.background_style_recommendation = req.background_category
+            elif not job.selected_clips and (
+                req.clip_title or req.hook_text or req.background_category
+            ):
+                bg_cat = (
+                    req.background_category
+                    if req.background_category in ("minecraft", "subway", "auto")
+                    else "minecraft"
+                )
+                job.edl = EditDecisionList(
+                    recommended_title=(req.clip_title or "")[:60],
+                    recommended_hook=(req.hook_text or "")[:100],
+                    background_style_recommendation=bg_cat,
+                )
 
-        current_cfg = pipe.config if hasattr(pipe, "config") else cfg
-        return {
-            "success": True,
-            "job": enrich_job_dict(job, current_cfg),
-        }
+            for key, value in options.items():
+                setattr(job, key, value)
+            if job.rendered_video_path and needs_rerender:
+                job.record_diagnostic("studio_review", rerender_required=True)
+
+            job.updated_at = datetime.now(UTC)
+            state_mgr.save_job(job)
+
+            current_cfg = pipe.config if hasattr(pipe, "config") else cfg
+            return {
+                "success": True,
+                "job": enrich_job_dict(job, current_cfg),
+            }
 
     # -------------------------------------------------------------------------
     # Word-Level Transcript & EDL Timeline Endpoints
@@ -388,15 +367,14 @@ def register_jobs(
 
     @app.get("/api/jobs/{job_id}/transcript")
     async def get_job_transcript(job_id: str) -> dict[str, Any]:
-        """Read aligned words or raw transcript for word-level editing."""
-        from autoshorts.core.paths import get_work_dir
+        """Read aligned words or the selected range of the source transcript."""
+        work_dir = _resolve_job_work_dir(job_id)
+        job = state_mgr.get_job(job_id)
+        if job and clip_window_pending(job):
+            raise HTTPException(409, "Re-render to align captions for the selected source range.")
 
-        if not _SAFE_JOB_ID_RE.fullmatch(job_id):
-            raise HTTPException(status_code=400, detail="Invalid job id")
-        work_dir = get_work_dir() / job_id
         aligned_cache = work_dir / "aligned_words.json"
         raw_cache = work_dir / "transcript.json"
-
         if aligned_cache.is_file():
             try:
                 words = json.loads(aligned_cache.read_text(encoding="utf-8"))
@@ -406,137 +384,163 @@ def register_jobs(
                     "words": words,
                     "source": "aligned_words",
                 }
-            except Exception as e:
-                logger.debug("Failed reading aligned_words.json: %s", e)
+            except (OSError, ValueError) as exc:
+                logger.debug("Failed reading aligned_words.json: %s", exc)
 
         if raw_cache.is_file():
             try:
                 segments = json.loads(raw_cache.read_text(encoding="utf-8"))
+                candidate = job.selected_clips[0].candidate if job and job.selected_clips else None
+                lower = candidate.start if candidate else 0.0
+                upper = candidate.end if candidate else float("inf")
                 flat_words = []
-                for s in segments:
-                    text = s.get("text", "")
-                    toks = text.split()
-                    st = float(s.get("start", 0.0))
-                    dur = float(s.get("duration", s.get("end", st + 2.0) - st))
-                    step = dur / max(1, len(toks))
-                    for i, t in enumerate(toks):
-                        flat_words.append(
-                            {
-                                "word": t,
-                                "start": st + i * step,
-                                "end": st + (i + 1) * step,
-                                "probability": 1.0,
-                            }
-                        )
+                for segment in segments:
+                    start = float(segment.get("start", 0.0))
+                    tokens = segment.get("text", "").split()
+                    duration = float(
+                        segment.get("duration", segment.get("end", start + 2.0) - start)
+                    )
+                    step = duration / max(1, len(tokens))
+                    words = segment.get("words") or [
+                        {"word": token, "start": start + i * step, "end": start + (i + 1) * step}
+                        for i, token in enumerate(tokens)
+                    ]
+                    for word in words:
+                        first, last = float(word["start"]), float(word["end"])
+                        if lower <= first < last <= upper:
+                            flat_words.append(
+                                {
+                                    **word,
+                                    "word": word.get("word") or word.get("text") or "",
+                                    "start": first - lower,
+                                    "end": last - lower,
+                                }
+                            )
                 return {
                     "success": True,
                     "job_id": job_id,
                     "words": flat_words,
                     "source": "transcript",
                 }
-            except Exception as e:
-                logger.debug("Failed reading transcript.json: %s", e)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                logger.debug("Failed reading transcript.json: %s", exc)
 
         raise HTTPException(status_code=404, detail=f"No transcript found for job {job_id}")
 
     @app.put("/api/jobs/{job_id}/transcript")
     async def update_job_transcript(job_id: str, req: dict[str, Any]) -> dict[str, Any]:
-        """Update aligned words transcript for a job."""
-        from autoshorts.core.paths import get_work_dir
-
-        if not _SAFE_JOB_ID_RE.fullmatch(job_id):
-            raise HTTPException(status_code=400, detail="Invalid job id")
-        work_dir = get_work_dir() / job_id
-        work_dir.mkdir(parents=True, exist_ok=True)
-        aligned_cache = work_dir / "aligned_words.json"
-
+        """Persist clip-relative captions and invalidate any earlier render."""
         words = req.get("words")
-        if not isinstance(words, list) or not all(_is_valid_transcript_word(w) for w in words):
-            raise HTTPException(
-                status_code=400, detail="'words' must be a list of word dictionaries"
-            )
+        if not isinstance(words, list) or not all(
+            _is_valid_transcript_word(word) for word in words
+        ):
+            raise HTTPException(400, "'words' must be a list of word dictionaries")
 
-        try:
-            aligned_cache.write_text(json.dumps(words, indent=2), encoding="utf-8")
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to save aligned words: {e}") from e
+        with lock_current_job(job_id, protect_publish=True) as job:
+            if clip_window_pending(job):
+                raise HTTPException(
+                    409, "Re-render to align captions for the selected source range."
+                )
+            if job.status in {
+                JobStatus.SCHEDULED,
+                JobStatus.UPLOADING,
+                JobStatus.VERIFYING,
+                JobStatus.COMPLETED,
+                JobStatus.CLEANED,
+            } or handoff_state(job).get("delivery_unknown"):
+                raise HTTPException(409, "This clip can no longer be edited.")
+
+            if job.selected_clips:
+                duration = job.selected_clips[0].candidate.duration
+                if any(float(word.get("end", 0.0)) > duration + 0.001 for word in words):
+                    raise HTTPException(400, "Caption times must be inside the clip timeline.")
+            work_dir = _resolve_job_work_dir(job_id)
+            still_renderable = job.rendered_video_path is not None
+            if still_renderable:
+                job.record_diagnostic("studio_review", rerender_required=True)
+                state_mgr.save_job(job)
+            aligned_cache = work_dir / "aligned_words.json"
+            temporary_cache = work_dir / ".aligned_words.tmp"
+            try:
+                temporary_cache.write_text(json.dumps(words, indent=2), encoding="utf-8")
+                temporary_cache.replace(aligned_cache)
+            except OSError as exc:
+                raise HTTPException(500, f"Failed to save aligned words: {exc}") from exc
+            finally:
+                temporary_cache.unlink(missing_ok=True)
 
         return {
             "success": True,
             "job_id": job_id,
             "count": len(words),
             "message": "Transcript updated successfully.",
+            "rerender_required": still_renderable,
         }
 
     @app.post("/api/jobs/{job_id}/trim")
     async def trim_job(job_id: str, req: dict[str, Any]) -> dict[str, Any]:
-        """Update start_sec and end_sec and optional jump_cuts / zoom_punch_ins on job and EDL."""
-        job = state_mgr.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-
-        if "start_sec" not in req or "end_sec" not in req:
-            raise HTTPException(status_code=400, detail="start_sec and end_sec are required")
-
+        """Save a source-relative range and edits relative to the resulting cut."""
         try:
             start_sec = float(req["start_sec"])
             end_sec = float(req["end_sec"])
-        except (ValueError, TypeError) as e:
+        except (KeyError, ValueError, TypeError) as exc:
             raise HTTPException(
-                status_code=400, detail=f"start_sec and end_sec must be floats: {e}"
-            ) from e
+                status_code=400, detail="Valid start_sec and end_sec are required."
+            ) from exc
 
-        # NaN fails every comparison, so it must be rejected explicitly before the range check.
-        if not (math.isfinite(start_sec) and math.isfinite(end_sec)):
-            raise HTTPException(status_code=400, detail="start_sec and end_sec must be finite")
+        try:
+            with lock_current_job(job_id, protect_publish=True) as job:
+                _check_clip_editable(job)
+                validate_clip_window(job, start_sec, end_sec)
+                duration = end_sec - start_sec
 
-        if start_sec < 0 or start_sec >= end_sec:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid trim range: start_sec ({start_sec}) must be >= 0 and < end_sec ({end_sec})",
-            )
+                selected = job.selected_clips[0] if job.selected_clips else None
+                current = selected.candidate if selected else None
+                changed = current is None or (current.start, current.end) != (start_sec, end_sec)
+                if changed or job.edl is None:
+                    edl = EditDecisionList(
+                        hook_out_sec=duration,
+                        recommended_title=selected.title[:60] if selected else "",
+                        recommended_hook=selected.hook_text[:100] if selected else "",
+                    )
+                else:
+                    edl = job.edl
+                if req.get("jump_cuts") is not None:
+                    cuts = [JumpCut.model_validate(cut) for cut in req["jump_cuts"]]
+                    ordered = sorted(cuts, key=lambda cut: cut.cut_start)
+                    if any(
+                        cut.cut_start >= cut.cut_end or cut.cut_end > duration for cut in ordered
+                    ) or any(left.cut_end > right.cut_start for left, right in pairwise(ordered)):
+                        raise ValueError(
+                            "Jump cuts must be non-overlapping and inside the clip timeline."
+                        )
+                    if sum(cut.cut_end - cut.cut_start for cut in ordered) >= duration:
+                        raise ValueError("Jump cuts cannot remove the entire clip.")
+                    edl.jump_cuts = ordered
+                if req.get("zoom_punch_ins") is not None:
+                    zooms = [ZoomPunchIn.model_validate(zoom) for zoom in req["zoom_punch_ins"]]
+                    if any(zoom.timestamp >= duration for zoom in zooms):
+                        raise ValueError("Zoom timestamps must be inside the clip timeline.")
+                    edl.zoom_punch_ins = zooms
 
-        duration = end_sec - start_sec
-        if duration > 60.0:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Trimmed duration ({duration:.2f}s) exceeds maximum YouTube Shorts duration of 60.0 seconds",
-            )
-
-        # Update selected_clips
-        if job.selected_clips:
-            for sel in job.selected_clips:
-                sel.candidate.start = start_sec
-                sel.candidate.end = end_sec
-                sel.target_duration = duration
-
-        # Update EDL
-        if job.edl is None:
-            from autoshorts.edit_planner.edl_schema import create_empty_edl
-
-            job.edl = create_empty_edl()
-
-        job.edl.hook_in_sec = start_sec
-        job.edl.hook_out_sec = end_sec
-
-        if "jump_cuts" in req and req["jump_cuts"] is not None:
-            from autoshorts.core.models import JumpCut
-
-            try:
-                job.edl.jump_cuts = [JumpCut(**jc) for jc in req["jump_cuts"]]
-            except Exception as jc_err:
-                logger.debug("Failed parsing jump cuts: %s", jc_err)
-
-        if "zoom_punch_ins" in req and req["zoom_punch_ins"] is not None:
-            from autoshorts.core.models import ZoomPunchIn
-
-            try:
-                job.edl.zoom_punch_ins = [ZoomPunchIn(**zp) for zp in req["zoom_punch_ins"]]
-            except Exception as zp_err:
-                logger.debug("Failed parsing zoom punch ins: %s", zp_err)
-
-        job.updated_at = datetime.now(UTC)
-        state_mgr.save_job(job)
+                job.edl = edl
+                if changed:
+                    # A new excerpt requires new aligned words, including when it overlaps the old one.
+                    candidate = ClipCandidate(start=start_sec, end=end_sec, text="")
+                    if selected is None:
+                        job.selected_clips = [
+                            ClipSelection(candidate=candidate, target_duration=max(1.0, duration))
+                        ]
+                    else:
+                        selected.candidate = candidate
+                        selected.target_duration = max(1.0, duration)
+                    mark_clip_window_changed(job, manual_trim=True)
+                elif req.get("jump_cuts") is not None or req.get("zoom_punch_ins") is not None:
+                    job.record_diagnostic("studio_review", rerender_required=True)
+                job.updated_at = datetime.now(UTC)
+                state_mgr.save_job(job)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         return {
             "success": True,
@@ -545,6 +549,8 @@ def register_jobs(
             "end_sec": end_sec,
             "duration": round(duration, 2),
             "edl": job.edl.model_dump(),
+            "rerender_required": clip_window_pending(job)
+            or job.diagnostics.get("studio_review", {}).get("rerender_required", False),
         }
 
     @app.post("/api/jobs/{job_id}/rerender")
@@ -645,60 +651,57 @@ def register_jobs(
 
     @app.post("/api/jobs/{job_id}/select-clip")
     async def select_job_clip(job_id: str, req: dict[str, Any]) -> dict[str, Any]:
-        """Switch active SelectedClip to another candidate window or apply an A/B title variant."""
-        job = state_mgr.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+        """Switch the active source interval or apply an A/B title variant."""
+        cand_idx = req.get("candidate_index", req.get("clip_index"))
+        try:
+            with lock_current_job(job_id, protect_publish=True) as job:
+                if cand_idx is not None:
+                    _check_clip_editable(job)
+                    idx = int(cand_idx)
+                    if idx < 0 or idx >= len(job.candidate_windows):
+                        raise ValueError(f"Candidate {idx} is outside the available range.")
 
-        cand_idx = req.get("candidate_index")
-        if cand_idx is None:
-            cand_idx = req.get("clip_index")
+                    chosen = job.candidate_windows[idx].model_copy(deep=True)
+                    validate_clip_window(job, chosen.start, chosen.end)
+                    current = job.selected_clips[0].candidate if job.selected_clips else None
+                    duration = max(1.0, min(60.0, chosen.duration))
+                    if job.selected_clips:
+                        selected = job.selected_clips[0]
+                        selected.candidate = chosen
+                        selected.clip_index = idx
+                        selected.target_duration = duration
+                    else:
+                        job.selected_clips = [
+                            ClipSelection(
+                                candidate=chosen, clip_index=idx, target_duration=duration
+                            )
+                        ]
+                    if current is None or (current.start, current.end) != (
+                        chosen.start,
+                        chosen.end,
+                    ):
+                        mark_clip_window_changed(job, manual_trim=False)
 
-        if cand_idx is not None:
-            try:
-                idx = int(cand_idx)
-            except (ValueError, TypeError) as e:
-                raise HTTPException(status_code=400, detail=f"Invalid candidate_index: {e}") from e
+                chosen_title = req.get("title") or req.get("title_variant") or req.get("clip_title")
+                if chosen_title is not None:
+                    title_str = str(chosen_title)
+                    if job.selected_clips:
+                        job.selected_clips[0].title = title_str
+                    if job.edl:
+                        job.edl.recommended_title = title_str[:60]
 
-            if idx < 0 or idx >= len(job.candidate_windows):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"candidate_index {idx} out of range (0..{len(job.candidate_windows) - 1})",
-                )
+                chosen_hook = req.get("hook_text")
+                if chosen_hook is not None:
+                    hook_str = str(chosen_hook)
+                    if job.selected_clips:
+                        job.selected_clips[0].hook_text = hook_str
+                    if job.edl:
+                        job.edl.recommended_hook = hook_str[:100]
 
-            chosen_cand = job.candidate_windows[idx]
-            target_dur = max(1.0, min(60.0, chosen_cand.duration or 45.0))
-            if job.selected_clips:
-                job.selected_clips[0].candidate = chosen_cand
-                job.selected_clips[0].clip_index = idx
-                job.selected_clips[0].target_duration = target_dur
-            else:
-                job.selected_clips = [
-                    ClipSelection(
-                        candidate=chosen_cand,
-                        clip_index=idx,
-                        target_duration=target_dur,
-                    )
-                ]
-
-        chosen_title = req.get("title") or req.get("title_variant") or req.get("clip_title")
-        if chosen_title is not None:
-            title_str = str(chosen_title)
-            if job.selected_clips:
-                job.selected_clips[0].title = title_str
-            if job.edl:
-                job.edl.recommended_title = title_str[:60]
-
-        chosen_hook = req.get("hook_text")
-        if chosen_hook is not None:
-            hook_str = str(chosen_hook)
-            if job.selected_clips:
-                job.selected_clips[0].hook_text = hook_str
-            if job.edl:
-                job.edl.recommended_hook = hook_str[:100]
-
-        job.updated_at = datetime.now(UTC)
-        state_mgr.save_job(job)
+                job.updated_at = datetime.now(UTC)
+                state_mgr.save_job(job)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         current_cfg = pipe.config if hasattr(pipe, "config") else cfg
         return {
@@ -706,6 +709,7 @@ def register_jobs(
             "job_id": job_id,
             "selected_clip": job.selected_clips[0].model_dump() if job.selected_clips else None,
             "job": enrich_job_dict(job, current_cfg),
+            "rerender_required": clip_window_pending(job),
         }
 
     @app.post("/api/jobs/{job_id}/auto-trim-silence")
@@ -791,30 +795,85 @@ def register_jobs(
         return {"success": True, "message": f"Job {job_id} scheduled for retry."}
 
     @app.post("/api/jobs/{job_id}/upload-now")
-    async def upload_now(job_id: str) -> dict[str, Any]:
+    def upload_now(job_id: str) -> dict[str, Any]:
         """Dispatch manual immediate upload for a job."""
-        job = state_mgr.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+        with lock_current_job(job_id) as job:
+            if job.status not in {JobStatus.READY_FOR_REVIEW, JobStatus.SCHEDULED}:
+                raise HTTPException(409, "Only a reviewed or scheduled clip can be uploaded")
+            if reason := automatic_upload_blocker(job, default_upload_mode=cfg.upload.mode):
+                raise HTTPException(409, reason)
+            try:
+                pending = state_mgr.get_pending_scheduled_slots()
+                if any(slot["job_id"] == job_id for slot in pending):
+                    result = pipe.scheduler.upload_now(job_id)
+                else:
+                    result = pipe._run_immediate_upload(job)
+            except Exception as exc:
+                logger.error("Upload now failed for job %s: %s", job_id, exc, exc_info=True)
+                raise HTTPException(400, str(exc)) from exc
+        return {"success": True, "upload_result": result.model_dump()}
 
-        try:
-            # If job is already enqueued in scheduler, use scheduler.upload_now
-            pending = state_mgr.get_pending_scheduled_slots()
-            is_scheduled = any(s["job_id"] == job_id for s in pending)
+    @app.post("/api/jobs/{job_id}/schedule")
+    def schedule_reviewed_clip(job_id: str) -> dict[str, Any]:
+        with lock_current_job(job_id) as job:
+            if job.status == JobStatus.SCHEDULED:
+                return {"success": True, "scheduled_time": job.scheduled_time}
+            if job.status != JobStatus.READY_FOR_REVIEW:
+                raise HTTPException(409, "Only a reviewed clip can be scheduled")
+            if reason := automatic_upload_blocker(job, default_upload_mode=cfg.upload.mode):
+                raise HTTPException(409, reason)
+            if job.publish_at:
+                try:
+                    target = datetime.fromisoformat(job.publish_at)
+                    if target.tzinfo is None:
+                        target = target.astimezone()
+                    if target <= datetime.now(UTC):
+                        raise ValueError("Publish time must be in the future")
+                except ValueError as exc:
+                    raise HTTPException(422, "Choose a valid future publish time") from exc
+            try:
+                pipe._run_schedule_upload(job)
+            except Exception as exc:
+                raise HTTPException(400, str(exc)) from exc
+        return {"success": True, "scheduled_time": job.scheduled_time}
 
-            if is_scheduled:
-                result = pipe.scheduler.upload_now(job_id)
-            else:
-                # Direct upload via pipeline
-                result = pipe._run_immediate_upload(job)
-
-            return {
-                "success": True,
-                "upload_result": result.model_dump(),
-            }
-        except Exception as e:
-            logger.error("Upload now failed for job %s: %s", job_id, e, exc_info=True)
-            raise HTTPException(status_code=400, detail=str(e)) from e
+    @app.post("/api/jobs/{job_id}/refresh-campaign")
+    def refresh_campaign_rules(job_id: str) -> dict[str, Any]:
+        with lock_current_job(job_id, protect_publish=True) as job:
+            if job.status not in {JobStatus.QUEUED, JobStatus.READY_FOR_REVIEW, JobStatus.FAILED}:
+                raise HTTPException(409, "Only a draft clip can refresh its campaign rules")
+            if handoff_state(job).get("delivery_unknown"):
+                raise HTTPException(
+                    409, "Check YouTube for the previous upload before editing this clip"
+                )
+            if not job.campaign:
+                raise HTTPException(409, "This clip has no campaign")
+            campaign = campaigns.get(job.campaign.id)
+            if not campaign or campaign.archived:
+                raise HTTPException(404, "Active campaign not found")
+            source = next(
+                (src for src in campaign.sources if src.id == job.campaign_source_id), None
+            )
+            if not source:
+                raise HTTPException(409, "This clip's source was removed from the campaign")
+            if (source.allowed_start or 0) > (job.source_start_seconds or 0) or (
+                source.allowed_end is not None
+                and (job.source_end_seconds is None or source.allowed_end < job.source_end_seconds)
+            ):
+                raise HTTPException(
+                    409, "The approved source range changed. Start a clip with the current range."
+                )
+            snapshot = campaign.snapshot()
+            native = snapshot.require_collaboration or (
+                job.native_collaboration and snapshot.allow_collaborators
+            )
+            job.collaborators = validate_collaboration(snapshot, job.collaborators, native)
+            job.native_collaboration = native
+            job.campaign = snapshot
+            job.diagnostics.pop("publish_handoff", None)
+            job.updated_at = datetime.now(UTC)
+            state_mgr.save_job(job)
+        return {"success": True, "job": enrich_job_dict(job, cfg)}
 
     @app.delete("/api/jobs/{job_id}")
     async def delete_job(job_id: str, force: bool = True) -> dict[str, Any]:
@@ -899,6 +958,10 @@ def register_jobs(
         job = await asyncio.to_thread(state_mgr.get_job, job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
+        if clip_window_pending(job):
+            raise HTTPException(
+                status_code=409, detail="Re-render to preview the selected source range."
+            )
 
         path_str = job.preview_video_path or job.rendered_video_path or job.raw_video_path
         if not path_str or not Path(path_str).is_file():
@@ -910,6 +973,10 @@ def register_jobs(
     async def get_master_video(job_id: str, request: Request) -> Response:
         """Download high-resolution rendered master Short MP4 with HTTP 206 Range support."""
         job = await asyncio.to_thread(state_mgr.get_job, job_id)
+        if job and clip_window_pending(job):
+            raise HTTPException(
+                status_code=409, detail="Re-render to export the selected source range."
+            )
         if not job or not job.rendered_video_path:
             raise HTTPException(status_code=404, detail="Rendered master video not found")
 

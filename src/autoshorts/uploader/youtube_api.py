@@ -681,6 +681,7 @@ class YouTubeApiUploader:
         privacy_status: str | None = None,
         custom_tags: Sequence[str] | None = None,
         is_short: bool = True,
+        paid_product_placement: bool | None = None,
         **kwargs: Any,
     ) -> UploadResult:
         """Upload a video MP4 using chunked resumable insert with advanced metadata & scheduling."""
@@ -801,6 +802,12 @@ class YouTubeApiUploader:
             "snippet": snippet,
             "status": status,
         }
+        parts = "snippet,status"
+        if paid_product_placement is not None:
+            body["paidProductPlacementDetails"] = {
+                "hasPaidProductPlacement": paid_product_placement,
+            }
+            parts += ",paidProductPlacementDetails"
 
         media = MediaFileUpload(
             str(target_path),
@@ -810,7 +817,7 @@ class YouTubeApiUploader:
         )
 
         insert_request = service.videos().insert(
-            part="snippet,status",
+            part=parts,
             body=body,
             media_body=media,
         )

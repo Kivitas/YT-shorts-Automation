@@ -89,7 +89,8 @@ def test_card_onclick_args_survive_js_string_parsing() -> None:
     the HTML parser decodes before the JS runs. Both broke handlers for titles like "Sam's".
     """
     js = read_app_js()
-    assert r"encodeURIComponent(title).replace(/'/g" in js
+    assert "reviewShort('${job.id}')" in js
+    assert 'shortsElement("shorts-review-title").textContent = shortsJobTitle(job)' in js
     assert "JSON.stringify(v.focus_prompt" in js
     assert "'${escapeHtml(v.focus_prompt" not in js
 

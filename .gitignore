@@ -29,6 +29,12 @@ state.db
 state.db-wal
 state.db-shm
 data/
+# Source data shipped with the Wojak topic catalogs
+!/src/autoshorts/longform/data/
+/src/autoshorts/longform/data/*
+!/src/autoshorts/longform/data/wojak_jokes/
+/src/autoshorts/longform/data/wojak_jokes/*
+!/src/autoshorts/longform/data/wojak_jokes/*.json
 work/
 output/
 scratch/

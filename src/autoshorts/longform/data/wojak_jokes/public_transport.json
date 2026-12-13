@@ -1,0 +1,422 @@
+{
+  "Japan": {
+    "joke_text": "Train was 12 seconds late. Railway president holds a televised weeping press conference.",
+    "setting": "pristine Tokyo Shinkansen platform",
+    "character": {
+      "age": 48,
+      "gender": "male",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Germany": {
+    "joke_text": "Deutsche Bahn announces a 140-minute delay due to a slightly misplaced leaf on the track.",
+    "setting": "crowded Frankfurt central station platform display",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "clipboard",
+      "attire": "coat"
+    }
+  },
+  "India": {
+    "joke_text": "Train officially has capacity for 800 passengers. 3,400 people are currently riding on the roof.",
+    "setting": "packed Mumbai suburban train platform",
+    "character": {
+      "age": 27,
+      "gender": "male",
+      "race": "brown",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "UK": {
+    "joke_text": "Rail replacement bus service for a train that was already replacing a cancelled bus.",
+    "setting": "rain-soaked London bus shelter",
+    "character": {
+      "age": 40,
+      "gender": "female",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "USA": {
+    "joke_text": "Metro has 2 lines, hasn't been cleaned since 1987, and someone is preaching in car 4.",
+    "setting": "dimly lit New York subway platform with graffiti",
+    "character": {
+      "age": 30,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "France": {
+    "joke_text": "Metro on strike every Tuesday, Thursday, and whenever the weather is slightly overcast.",
+    "setting": "shuttered Paris metro entrance with protest banner",
+    "character": {
+      "age": 35,
+      "gender": "male",
+      "race": "light",
+      "expression": "annoyed",
+      "prop": "sign",
+      "attire": "jacket"
+    }
+  },
+  "Italy": {
+    "joke_text": "Bus schedule is purely decorative philosophy. The driver stopped to buy an espresso.",
+    "setting": "historic Rome street corner bus stop",
+    "character": {
+      "age": 44,
+      "gender": "male",
+      "race": "light",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "Sweden": {
+    "joke_text": "If another passenger sits less than 4 seats away from you, it's considered an act of war.",
+    "setting": "spacious Stockholm metro carriage with silent riders",
+    "character": {
+      "age": 28,
+      "gender": "female",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Egypt": {
+    "joke_text": "Microbus driver overtakes on the shoulder at 130 km/h while counting coins and texting with his knee.",
+    "setting": "chaotic Cairo ring road highway",
+    "character": {
+      "age": 39,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Train arrives at 08:14:02. Passengers check their luxury watches in disappointment at the 2-second error.",
+    "setting": "spotless Zurich mountain railway platform",
+    "character": {
+      "age": 46,
+      "gender": "male",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Bicycle traffic jam with 600 commuters in pouring rain, not a single umbrella in sight.",
+    "setting": "Amsterdam central canal bike intersection",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Brazil": {
+    "joke_text": "Bus taking corners on two wheels. Passengers holding on for dear life while the radio blasts funk.",
+    "setting": "winding hillside Rio bus route",
+    "character": {
+      "age": 25,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jersey"
+    }
+  },
+  "Australia": {
+    "joke_text": "Bus delayed because a kangaroo is having a standoff with the driver on the highway.",
+    "setting": "sun-bleached Sydney suburban road stop",
+    "character": {
+      "age": 32,
+      "gender": "female",
+      "race": "tan",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "Canada": {
+    "joke_text": "Bus is 20 minutes late in -30°C blizzard. Passengers apologize to the driver for waiting.",
+    "setting": "frozen Montreal bus stop covered in 3 feet of snow",
+    "character": {
+      "age": 31,
+      "gender": "male",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "coffee_cup",
+      "attire": "coat"
+    }
+  },
+  "South Korea": {
+    "joke_text": "Subway has 5G, heated seats, and 400 people simultaneously silent-scrolling webtoons.",
+    "setting": "hyper-modern Seoul subway car interior",
+    "character": {
+      "age": 24,
+      "gender": "female",
+      "race": "light",
+      "expression": "neutral",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Singapore": {
+    "joke_text": "Train arrives every 90 seconds. Dropped a piece of lint on the floor: $500 fine.",
+    "setting": "gleaming air-conditioned MRT station platform",
+    "character": {
+      "age": 33,
+      "gender": "female",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Spain": {
+    "joke_text": "Metro platform at 1 AM has toddlers, grandparents, and street musicians starting a party.",
+    "setting": "vibrant Madrid metro platform at midnight",
+    "character": {
+      "age": 27,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Mexico": {
+    "joke_text": "Metro pesero has flashing neon lights, a subwoofer bigger than the engine, and a driver giving life advice.",
+    "setting": "colorful Mexico City minibus interior",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Poland": {
+    "joke_text": "Ticket inspector materializes out of thin air the exact millisecond the doors close.",
+    "setting": "Warsaw tram car interior with fare machine",
+    "character": {
+      "age": 47,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Dolmuş driver collects coins from the back row through 12 strangers without dropping a single lira.",
+    "setting": "crowded yellow Istanbul shared minibus",
+    "character": {
+      "age": 36,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Greece": {
+    "joke_text": "Ferry boarding is controlled chaos with 500 people screaming 'ELA ELA' at reversing trucks.",
+    "setting": "sun-drenched Piraeus harbor ferry ramp",
+    "character": {
+      "age": 45,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "Ireland": {
+    "joke_text": "Bus driver thanks the passengers. Passengers thank the driver. Everyone apologizes for existing.",
+    "setting": "double-decker Dublin bus exit door",
+    "character": {
+      "age": 29,
+      "gender": "female",
+      "race": "pale",
+      "expression": "happy",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Finland": {
+    "joke_text": "10 people waiting for the bus, spaced exactly 8 meters apart in knee-deep snow.",
+    "setting": "snowy Helsinki bus stop in sub-zero twilight",
+    "character": {
+      "age": 37,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "none",
+      "attire": "coat"
+    }
+  },
+  "Norway": {
+    "joke_text": "Electric bus ran out of battery in the fjord. Passengers stoically hike 12 km home in cross-country skis.",
+    "setting": "picturesque icy fjord road with stopped electric bus",
+    "character": {
+      "age": 34,
+      "gender": "female",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Portugal": {
+    "joke_text": "Vintage tram rattles so hard your dental fillings come loose. Tourists love it.",
+    "setting": "steep historic Lisbon cobblestone tram route",
+    "character": {
+      "age": 55,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "China": {
+    "joke_text": "Bullet train does 350 km/h silently while facial recognition scans your ticket and pays for your tea.",
+    "setting": "futuristic Beijing high-speed railway concourse",
+    "character": {
+      "age": 31,
+      "gender": "female",
+      "race": "light",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Argentina": {
+    "joke_text": "Subte metro car built in 1913 still running. Lights flicker every time the train takes a turn.",
+    "setting": "antique wooden Buenos Aires subway car",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "South Africa": {
+    "joke_text": "Minibus taxi flashes hand signals to show destination. Driver invents a 4th lane on the pavement.",
+    "setting": "bustling Johannesburg taxi rank",
+    "character": {
+      "age": 30,
+      "gender": "male",
+      "race": "dark",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Austria": {
+    "joke_text": "Tram driver rings the bell with furious etiquette if anyone hesitates at the doors for 0.3 seconds.",
+    "setting": "Viennese Ringstrasse historic tram stop",
+    "character": {
+      "age": 49,
+      "gender": "male",
+      "race": "pale",
+      "expression": "annoyed",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "Train announcement switched languages midway and now passengers on both sides are deeply offended.",
+    "setting": "Brussels South train station bilingual concourse",
+    "character": {
+      "age": 37,
+      "gender": "female",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "Entire town bus network consists of one bus named Dave who stops to let ducks cross.",
+    "setting": "green rural Kiwi country road stop",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "ball",
+      "attire": "jersey"
+    }
+  },
+  "Philippines": {
+    "joke_text": "Jeepney packed with 28 people, 3 chickens, and a boombox blasting 90s love ballads at max volume.",
+    "setting": "neon-painted Manila jeepney road stop",
+    "character": {
+      "age": 26,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Thailand": {
+    "joke_text": "Bangkok BTS sky train freezing cold inside, 42°C outside. Tuk-tuk offers to weave through 4 traffic jams.",
+    "setting": "elevated Bangkok BTS Skytrain concourse",
+    "character": {
+      "age": 29,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Public bus exists, but everyone prefers joining the swarm of 4 million synchronized scooters.",
+    "setting": "roaring Saigon scooter intersection roundabout",
+    "character": {
+      "age": 27,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Romania": {
+    "joke_text": "Maxitaxi driver crosses 3 lanes with no signals while negotiating a business deal over speakerphone.",
+    "setting": "Bucharest suburban bus station curb",
+    "character": {
+      "age": 43,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  }
+}

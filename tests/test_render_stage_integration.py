@@ -26,6 +26,7 @@ from autoshorts.core.render_spec import (
     RenderResult,
 )
 from autoshorts.core.state_manager import StateManager
+from autoshorts.media.source_audio import SourceAudio
 from autoshorts.pipeline import ShortsPipeline
 
 
@@ -161,6 +162,50 @@ def test_variants_are_named_for_cleanup_and_primary_is_not_copied(
     assert variants["ffmpeg"]["primary"] is True
     assert variants["ffmpeg"]["path"] == job.rendered_video_path
     assert not (out / "jobx_master_ffmpeg.mp4").exists()
+
+
+@pytest.mark.parametrize(
+    ("clips_only", "sound_mode"), [(True, "off"), (False, "recommend"), (False, "manual")]
+)
+def test_all_render_variants_receive_the_same_source_audio(
+    tmp_path: Path, monkeypatch, clips_only: bool, sound_mode: str
+) -> None:
+    pipe, _, _ = _setup(
+        tmp_path,
+        monkeypatch,
+        layout="full_center_crop",
+        clips_only=clips_only,
+        native_sound_mode=sound_mode,
+        bgm_path="previous-bgm.wav",
+        render_method="ffmpeg",
+        render_variants=["ffmpeg", "raea", "remotion"],
+    )
+    cleaned = tmp_path / "cleaned.mp4"
+    cleanup = MagicMock(return_value=SourceAudio(cleaned, "cleaned", (50.0,)))
+    monkeypatch.setattr("autoshorts.pipeline.stages_media.prepare_source_audio", cleanup)
+    master_audio = MagicMock()
+    monkeypatch.setattr("autoshorts.pipeline.stages_media.normalize_two_pass", master_audio)
+    ff, raea, remotion = (
+        RecordingBackend(RenderMethod.FFMPEG),
+        RecordingBackend(RenderMethod.RAEA),
+        RecordingBackend(RenderMethod.REMOTION),
+    )
+    _inject(pipe, ffmpeg=ff, raea=raea, remotion=remotion)
+
+    job = pipe.rerender_job("jobx")
+    cleanup.assert_called_once()
+    assert job.diagnostics["audio_cleanup"]["frequencies_hz"] == [50.0]
+    assert {call.args[0].name for call in master_audio.call_args_list} == {
+        "jobx_master.mp4",
+        "jobx_master_raea.mp4",
+        "jobx_master_remotion.mp4",
+    }
+    for backend in (ff, raea, remotion):
+        request = backend.requests[0]
+        assert request.source_video == cleaned
+        assert request.extras["compose_kwargs"]["source_clip"] == cleaned
+        assert request.extras["compose_kwargs"]["source_only_audio"] is True
+        assert request.extras["compose_kwargs"]["bg_music_path"] is None
 
 
 def test_failed_primary_still_joins_variant_threads(tmp_path: Path, monkeypatch) -> None:

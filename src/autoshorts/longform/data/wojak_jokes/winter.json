@@ -1,0 +1,422 @@
+{
+  "Canada": {
+    "joke_text": "-35°C blizzard. School is open. Guy in Tim Hortons drive-thru ordering an iced cappuccino in shorts.",
+    "setting": "snowdrift-covered drive-thru lane",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "fair",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "UK": {
+    "joke_text": "2 millimeters of snow falls. Entire national rail network collapses. Schools shut down for a week.",
+    "setting": "light dusting of snow on London train platform",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "Finland": {
+    "joke_text": "-30°C in dark midday. Finn rides bicycle to work, takes an ice swim, and complains it's too warm.",
+    "setting": "frozen lake with carved ice swimming hole",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "none",
+      "attire": "shirt"
+    }
+  },
+  "Russia": {
+    "joke_text": "Car battery frozen solid. Warming the engine block with an open bonfire in the driveway.",
+    "setting": "snow-covered Siberian courtyard driveway",
+    "character": {
+      "age": 46,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "USA": {
+    "joke_text": "Supermarket shelves wiped completely clean of milk and bread because the weather app showed a snowflake emoji.",
+    "setting": "empty grocery bread aisle before a storm",
+    "character": {
+      "age": 34,
+      "gender": "female",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Norway": {
+    "joke_text": "Sun doesn't rise for 3 months. Everyone consumes 2 liters of cod liver oil daily and keeps skiing.",
+    "setting": "snowy mountain ski cabin twilight",
+    "character": {
+      "age": 36,
+      "gender": "female",
+      "race": "pale",
+      "expression": "smug",
+      "prop": "clipboard",
+      "attire": "coat"
+    }
+  },
+  "Germany": {
+    "joke_text": "Window tilting (Lüften) is strictly mandatory even at -15°C to achieve optimal air circulation.",
+    "setting": "drafty Berlin apartment with wide open tilted window",
+    "character": {
+      "age": 40,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "Sweden": {
+    "joke_text": "Dressed in reflective neon vests like airport ground crew just to walk the dog in 2 PM pitch black.",
+    "setting": "pitch black snowy suburban street lit only by streetlamp",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Australia": {
+    "joke_text": "Temperature drops to 16°C. Locals put on ski jackets, UGG boots, and complain about Arctic conditions.",
+    "setting": "sunny Bondi beach promenade at 16 degrees",
+    "character": {
+      "age": 27,
+      "gender": "female",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "coffee_cup",
+      "attire": "coat"
+    }
+  },
+  "Japan": {
+    "joke_text": "Kotatsu heated table trap. Once you enter, you legally cannot leave until April.",
+    "setting": "tatami living room with heated blanket kotatsu table",
+    "character": {
+      "age": 29,
+      "gender": "female",
+      "race": "light",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "France": {
+    "joke_text": "Paris shuts down over slush. Fashionistas refuse to wear functional boots because they ruin the silhouette.",
+    "setting": "slushy Parisian sidewalk near Eiffel Tower",
+    "character": {
+      "age": 31,
+      "gender": "female",
+      "race": "light",
+      "expression": "annoyed",
+      "prop": "pastry",
+      "attire": "coat"
+    }
+  },
+  "Italy": {
+    "joke_text": "Temperature hits 12°C. Italian mothers wrap children in 4 wool scarves to prevent 'colpo d'aria'.",
+    "setting": "Milan piazza with people in heavy designer down coats",
+    "character": {
+      "age": 48,
+      "gender": "female",
+      "race": "light",
+      "expression": "annoyed",
+      "prop": "pasta_pot",
+      "attire": "coat"
+    }
+  },
+  "Poland": {
+    "joke_text": "Smog alerts in Krakow rival 19th-century industrial London. Coal smoke builds character.",
+    "setting": "foggy historic Krakow square under winter dusk",
+    "character": {
+      "age": 44,
+      "gender": "male",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Ireland": {
+    "joke_text": "It's 4°C, raining horizontally, and grey. Exactly the same as summer, just slightly darker.",
+    "setting": "wet cobblestone Dublin street with blowing rain",
+    "character": {
+      "age": 33,
+      "gender": "male",
+      "race": "pale",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "India": {
+    "joke_text": "Delhi winter fog causes 8-hour train delays. Everyone wears colorful monkey caps and drinks masala chai.",
+    "setting": "foggy morning street corner chai stall",
+    "character": {
+      "age": 36,
+      "gender": "male",
+      "race": "brown",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "South Korea": {
+    "joke_text": "Long padded black coats everywhere. City looks like a convention of walking sleeping bags.",
+    "setting": "freezing Seoul street packed with identical black puffer coats",
+    "character": {
+      "age": 24,
+      "gender": "female",
+      "race": "light",
+      "expression": "neutral",
+      "prop": "phone",
+      "attire": "coat"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Canals freeze for 4 hours. Entire country declares national emergency so everyone can go ice skating.",
+    "setting": "frozen Amsterdam canal with crowds of skaters",
+    "character": {
+      "age": 30,
+      "gender": "male",
+      "race": "fair",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Snowplow clears mountain pass in 4 minutes flat. Bill charged to local canton with 0.0% variance.",
+    "setting": "immaculately cleared Alpine mountain road",
+    "character": {
+      "age": 45,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "clipboard",
+      "attire": "coat"
+    }
+  },
+  "Spain": {
+    "joke_text": "House has zero central heating. Sitting inside wearing an outdoor coat while shivering over a space heater.",
+    "setting": "tiled Madrid apartment living room with electric heater",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "coffee_cup",
+      "attire": "coat"
+    }
+  },
+  "Mexico": {
+    "joke_text": "Temperature hits 18°C. Family makes hot chocolate, wraps in San Marcos tiger blankets, and tells stories of the freeze.",
+    "setting": "living room with heavy plush animal print blanket",
+    "character": {
+      "age": 38,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "gown"
+    }
+  },
+  "Brazil": {
+    "joke_text": "Southern Brazil gets 0.5 cm of frost. National television news covers it live for 72 consecutive hours.",
+    "setting": "frosty grass field in Curitiba with TV camera crews",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Greece": {
+    "joke_text": "Snow in Athens. Acropolis looks pretty for 2 hours before melting into chaotic traffic.",
+    "setting": "view of snow-dusted Parthenon columns",
+    "character": {
+      "age": 41,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Istanbul gets snow. Ferry cancelled. Street cats given luxury cardboard condos with heating pads.",
+    "setting": "snowy Bosphorus harbor with cozy cat houses",
+    "character": {
+      "age": 37,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "Egypt": {
+    "joke_text": "One raindrop touches Cairo pavement. Traffic stands completely still for 14 hours.",
+    "setting": "Cairo highway with a light drizzle and stopped traffic",
+    "character": {
+      "age": 44,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "Singapore": {
+    "joke_text": "Air conditioning in the cinema is 14°C. Only place in the country where you wear a winter coat.",
+    "setting": "freezing modern shopping mall movie theater lobby",
+    "character": {
+      "age": 27,
+      "gender": "female",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "coat"
+    }
+  },
+  "Austria": {
+    "joke_text": "Tyrol ski slopes groomed with micrometer precision. Apres-ski party begins promptly at 3:30 PM.",
+    "setting": "snowy Tyrolean ski resort lodge terrace",
+    "character": {
+      "age": 36,
+      "gender": "male",
+      "race": "pale",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "Snowfall leads to a debate on whether clearing roads in Wallonia is constitutionally discriminatory.",
+    "setting": "snowy Brussels roundabout with stalled traffic",
+    "character": {
+      "age": 39,
+      "gender": "male",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "sign",
+      "attire": "coat"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "Skiing on an active volcano in July. Weather changes from blizzard to tropical sunshine in 6 minutes.",
+    "setting": "Mt Ruapehu volcano ski trail",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "ball",
+      "attire": "jacket"
+    }
+  },
+  "Philippines": {
+    "joke_text": "Baguio City reaches 12°C. Millions of tourists arrive to see what winter feels like while eating strawberries.",
+    "setting": "foggy mountain park in Baguio",
+    "character": {
+      "age": 25,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Thailand": {
+    "joke_text": "Chiang Mai hits 15°C. Northern residents bring out heavy wool beanies and declare an ice age.",
+    "setting": "misty mountain viewpoint in northern Thailand",
+    "character": {
+      "age": 30,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Sa Pa mountain gets 1 cm of snow. 80,000 selfie sticks simultaneously deployed from Hanoi.",
+    "setting": "snowy terraced rice fields in Sa Pa",
+    "character": {
+      "age": 26,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "coat"
+    }
+  },
+  "Romania": {
+    "joke_text": "Car buried under 2 meters of snow. Neighbor uses a homemade flame thrower to dig out his Dacia.",
+    "setting": "heavily snowed-in Bucharest parking lot",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "coat"
+    }
+  },
+  "Colombia": {
+    "joke_text": "Bogota rainstorm hits 10°C. Everyone puts on a ruana wool poncho and drinks hot chocolate with cheese.",
+    "setting": "chilly colonial street in Bogota with cobblestones",
+    "character": {
+      "age": 31,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "coat"
+    }
+  },
+  "Argentina": {
+    "joke_text": "Bariloche looks like Switzerland with chocolates and snow, but with 200% inflation and better beef.",
+    "setting": "snowy wooden lodge in Bariloche mountains",
+    "character": {
+      "age": 35,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "South Africa": {
+    "joke_text": "Drakensberg mountains get 2 cm of snow. Family drives 8 hours just to make a 10 cm snowman on the hood.",
+    "setting": "mountain pass with tiny snowman on car bonnet",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "dark",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  }
+}

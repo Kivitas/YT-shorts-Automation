@@ -2,18 +2,44 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from autoshorts.core.campaigns import CampaignCollaborator
+from autoshorts.core.models import AudioCleanupMode, NativeSoundMode
 
-class JobSubmitRequest(BaseModel):
-    links: str = Field(..., description="Newline separated links with optional : instructions")
+
+class ShortsOptions(BaseModel):
+    """Manual job overrides shared by submission and the review editor."""
+
+    clips_only: bool | None = None
+    collaborators: list[CampaignCollaborator] | None = Field(default=None, max_length=100)
+    native_collaboration: bool | None = None
+    native_sound_mode: NativeSoundMode | None = None
+    native_sound_track: str | None = Field(default=None, max_length=300)
+    native_sound_region: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+    audio_cleanup: AudioCleanupMode | None = None
+    publish_title: str | None = Field(default=None, max_length=100)
+    publish_description: str | None = Field(default=None, max_length=5000)
+    publish_hashtags: list[str] | None = Field(default=None, max_length=25)
+    upload_mode: Literal["api", "youtube", "studio", "local"] | None = None
+
+
+class JobSubmitRequest(ShortsOptions):
+    links: str = Field(
+        default="", description="Newline separated links with optional : instructions"
+    )
+    campaign_id: str | None = None
+    campaign_source_id: str | None = None
+    media_id: str | None = None
+    source_start_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    source_end_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    clips_per_video: int | None = Field(default=None, ge=1, le=5)
     custom_instructions: str | None = Field(default=None)
     provider: str | None = Field(default=None)
     background: str | None = Field(default=None)
     dopamine: str | None = Field(default=None)
-    upload_mode: str | None = Field(default=None)
     auto_upload: bool = Field(default=False)
     immediate_upload: bool = Field(default=False)
     style_preset: str | None = Field(default=None)
@@ -101,7 +127,7 @@ class LinkPreviewRequest(BaseModel):
     links_text: str = Field(..., description="Raw text containing one or more video URLs")
 
 
-class JobPatchRequest(BaseModel):
+class JobPatchRequest(ShortsOptions):
     clip_title: str | None = Field(default=None, description="Updated clip title")
     hook_text: str | None = Field(default=None, description="Updated hook text")
     background_category: str | None = Field(default=None, description="Updated background category")

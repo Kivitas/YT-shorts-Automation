@@ -25,7 +25,8 @@ def _job_lock_is_held(job_id: str) -> bool:
     try:
         import autoshorts.pipeline as pipeline_mod
 
-        with job_lock(pipeline_mod.get_work_dir() / job_id, job_id):
+        work_dir = pipeline_mod.get_work_dir() / job_id
+        with job_lock(work_dir, job_id), job_lock(work_dir, f"{job_id}.publish"):
             return False
     except JobLockedError:
         return True
@@ -56,7 +57,18 @@ def _resolve_local_source(job: Job) -> Path | None:
     if job.origin_kind == "youtube":
         return None
 
-    # raw_video_path is always an explicit local path chosen by the caller.
+    # A prepared cut must never shadow the original local media on a later trim.
+    source = job.source_url.strip()
+    if (
+        job.origin_kind == "local_file"
+        and source
+        and not source.lower().startswith(("http://", "https://"))
+    ):
+        original = Path(source)
+        if original.is_file():
+            return original.resolve()
+
+    # raw_video_path is also used by legacy callers to supply an explicit input.
     if job.raw_video_path:
         try:
             path = Path(job.raw_video_path)
@@ -66,7 +78,6 @@ def _resolve_local_source(job: Job) -> Path | None:
             pass
 
     # source_url is only usable as a local clip when it is plainly a path, never a URL.
-    source = (job.source_url or "").strip()
     if source and not source.lower().startswith(("http://", "https://")):
         try:
             path = Path(source)

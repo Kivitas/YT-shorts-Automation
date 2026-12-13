@@ -1,0 +1,422 @@
+{
+  "France": {
+    "joke_text": "No concept of 'dating'. You drink wine, discuss Sartre for 3 hours, and suddenly you've been married for 40 years.",
+    "setting": "dimly lit Parisian wine cellar cafe",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "light",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "USA": {
+    "joke_text": "Talking phase, texting phase, exclusive phase, defining the relationship, 3 therapy sessions, then ghosted.",
+    "setting": "trendy rooftop bar in Los Angeles",
+    "character": {
+      "age": 27,
+      "gender": "female",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "UK": {
+    "joke_text": "Two pints of lager, awkward mumbling about the rain, 14 apologies, and an agreed trip to Nando's.",
+    "setting": "dimly lit corner booth in a London pub",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "Italy": {
+    "joke_text": "Brings 3 dozen red roses on the first date. Mom already approved her Instagram profile.",
+    "setting": "cobblestone piazza trattoria table with candles",
+    "character": {
+      "age": 30,
+      "gender": "male",
+      "race": "light",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "shirt"
+    }
+  },
+  "Japan": {
+    "joke_text": "Confesses love formally with a 90-degree bow after meeting twice in a themed cat cafe.",
+    "setting": "quiet Tokyo park bench under cherry blossoms",
+    "character": {
+      "age": 25,
+      "gender": "male",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "South Korea": {
+    "joke_text": "Matching outfits, couple phone cases, and celebrating the 100-day anniversary with professional photographers.",
+    "setting": "pastel aesthetic cafe in Hongdae",
+    "character": {
+      "age": 23,
+      "gender": "female",
+      "race": "light",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Germany": {
+    "joke_text": "First date split 50/50 to the exact cent (€14.37 each). Calendar invite sent for date #2 next month.",
+    "setting": "orderly beer garden wooden bench",
+    "character": {
+      "age": 31,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "Sweden": {
+    "joke_text": "Go for fika. If both survive 45 minutes of silent staring, you move in together to assemble IKEA furniture.",
+    "setting": "chic minimalist cafe in Gamla Stan",
+    "character": {
+      "age": 28,
+      "gender": "female",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "India": {
+    "joke_text": "First date includes 14 aunties, a horoscope astrological compatibility chart, and background check by an uncle.",
+    "setting": "upscale hotel restaurant lounge",
+    "character": {
+      "age": 27,
+      "gender": "female",
+      "race": "brown",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "gown"
+    }
+  },
+  "Brazil": {
+    "joke_text": "Met at a street carnival at 11 PM. By 2 AM they are planning their destination wedding in Rio.",
+    "setting": "Copacabana beach promenade under lamplight",
+    "character": {
+      "age": 25,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jersey"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Bikes to the date in a storm. Splits a single stroopwafel via Tikkie payment request for €1.15.",
+    "setting": "cozy canal-side cafe entrance",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Australia": {
+    "joke_text": "Date at the local pub. Compliment: 'You're not a bad sort, eh?' Splitting a chicken parma and chips.",
+    "setting": "beer garden in Melbourne pub",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Spain": {
+    "joke_text": "Date starts at 11:30 PM. Tapas crawl until 4 AM. First kiss happens during churros at sunrise.",
+    "setting": "vibrant narrow alley in Seville with fairy lights",
+    "character": {
+      "age": 26,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "Mexico": {
+    "joke_text": "Hires a 7-piece Mariachi band to serenade outside her window on a Tuesday at 3 AM.",
+    "setting": "cobblestone street outside colonial balcony",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "ball",
+      "attire": "jacket"
+    }
+  },
+  "Poland": {
+    "joke_text": "Brings an odd number of flowers because even numbers are for funerals. Babcia inspects from the window.",
+    "setting": "flower kiosk in Krakow main square",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Ireland": {
+    "joke_text": "Shifted in Coppers nightclub at 3 AM. Neither remembers what the other looks like in daylight.",
+    "setting": "crowded Dublin dancefloor with flashing lights",
+    "character": {
+      "age": 26,
+      "gender": "male",
+      "race": "pale",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Canada": {
+    "joke_text": "Spent 40 minutes arguing over who gets to pay the bill because each wants to be more polite.",
+    "setting": "cozy diner booth in Toronto",
+    "character": {
+      "age": 28,
+      "gender": "female",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Greece": {
+    "joke_text": "Date involves meeting her entire extended village and answering questions about your grandfather's olive grove.",
+    "setting": "island seaside taverna with blue chairs",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Reading coffee grounds to see if the spirits predict marriage within the next lunar cycle.",
+    "setting": "Bosphorus-view cafe with ornate copper cups",
+    "character": {
+      "age": 27,
+      "gender": "female",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Singapore": {
+    "joke_text": "First romantic conversation: 'So... do you want to apply for a BTO government flat together?'",
+    "setting": "Gardens by the Bay promenade walkway",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "light",
+      "expression": "smug",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Finland": {
+    "joke_text": "Stood next to each other at the bus stop for 3 years. Finally exchanged a subtle nod. Relationship official.",
+    "setting": "snowy park bench in Helsinki",
+    "character": {
+      "age": 31,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "none",
+      "attire": "coat"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Both bring signed financial liability disclosures and proof of health insurance to the fondue date.",
+    "setting": "high-end Alpine chalet dining room",
+    "character": {
+      "age": 34,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Egypt": {
+    "joke_text": "Engaged for 3 years. Still can't sit in the living room without her 12-year-old brother chaperoning.",
+    "setting": "formal Egyptian salon sitting room",
+    "character": {
+      "age": 27,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Norway": {
+    "joke_text": "First date is a 24 km cross-country ski expedition up an icy mountain peak. No complaints allowed.",
+    "setting": "windy mountain ridge ski track",
+    "character": {
+      "age": 29,
+      "gender": "female",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Portugal": {
+    "joke_text": "Invites date home to meet the mother on day 1. Mother feeds them bacalhau for 6 consecutive hours.",
+    "setting": "sunlit Porto dining room table",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "China": {
+    "joke_text": "Matchmaking corner in People's Park: parents trade laminated resumes detailing salary, height, and apartment size.",
+    "setting": "park path covered in matchmaking umbrellas",
+    "character": {
+      "age": 29,
+      "gender": "female",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Argentina": {
+    "joke_text": "First date consists of 4 hours of psychoanalyzing each other's childhoods over a bottle of Malbec.",
+    "setting": "bohemian Palermo cafe terrace",
+    "character": {
+      "age": 30,
+      "gender": "female",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "South Africa": {
+    "joke_text": "First date was ruined by Stage 6 loadshedding, but saved by candlelit braai and stargazing.",
+    "setting": "candlelit garden patio during power outage",
+    "character": {
+      "age": 27,
+      "gender": "male",
+      "race": "dark",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Austria": {
+    "joke_text": "Courtship involves 6 months of exchanging polite polite titles before using first names over Melange coffee.",
+    "setting": "grand traditional Vienna coffee house booth",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "pale",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "First argument is whether Belgian fries are superior with samurai sauce or mayonnaise.",
+    "setting": "late-night Brussels friterie counter",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "Date at the beach: both turn up in flip-flops (jandals) and split a meat pie from the dairy.",
+    "setting": "rugged black sand Kiwi beach",
+    "character": {
+      "age": 26,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "Philippines": {
+    "joke_text": "He brought his entire barkada (friend squad) on the first date for emotional and tactical backup.",
+    "setting": "air-conditioned SM Mall of Asia food court",
+    "character": {
+      "age": 24,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Thailand": {
+    "joke_text": "Brought date to a street food cart. Both sweat profusely from Level 10 spicy papaya salad.",
+    "setting": "lively Bangkok night market stall",
+    "character": {
+      "age": 26,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Romantic scooter ride: she holds on with one hand while holding a giant potted kumquat tree with the other.",
+    "setting": "Hanoi street lit by lanterns",
+    "character": {
+      "age": 25,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Colombia": {
+    "joke_text": "If you cannot dance salsa on the first date, you are disqualified by minute 15 with zero appeal.",
+    "setting": "energetic Cali salsa club dancefloor",
+    "character": {
+      "age": 27,
+      "gender": "female",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "gown"
+    }
+  }
+}

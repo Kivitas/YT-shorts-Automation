@@ -179,9 +179,18 @@
     <!-- ===================================================================== -->
     <!-- VIEW 1: 🎬 Shorts Studio & Queue (Active Default)                     -->
     <!-- ===================================================================== -->
-    <div id="view-studio" class="main-view-container active">
+    <div id="view-studio" class="main-view-container active shorts-studio" data-shorts-step="source">
+    <div class="shorts-studio-header">
+      <h2>Shorts Studio</h2>
+      <nav class="shorts-steps" aria-label="Shorts workflow">
+        <button type="button" data-studio-step="source" aria-current="step">Source</button>
+        <button type="button" data-studio-step="review">Review</button>
+        <button type="button" data-studio-step="publish">Publish</button>
+      </nav>
+    </div>
     <!-- ⚡ 1-Click Studio Template Profiles Bar -->
-    <section class="studio-presets-section">
+    <details class="studio-presets-section shorts-presets" data-shorts-panel="source">
+      <summary>Editing profiles</summary>
       <div class="card presets-card">
         <div class="presets-header">
           <div class="presets-title-wrap">
@@ -232,21 +241,92 @@
           <!-- Dynamic custom profiles will be appended here -->
         </div>
       </div>
-    </section>
+    </details>
 
     <!-- Main Workspace Layout: 3 Columns (Inputs | 9:16 Live Canvas | Queue) -->
     <div class="workspace-grid">
       <!-- Left Column: Input Links & Settings -->
-      <section class="left-pane">
+      <section class="left-pane" data-shorts-panel="source">
         <!-- Links Ingestion Form -->
         <div class="card">
           <form id="submit-jobs-form" onsubmit="event.preventDefault(); submitJobs();">
-            <div class="card-title">
-              <span>📥 Video Ingestion Links</span>
-              <span class="hint">1 link per line with optional : instructions</span>
+            <div class="shorts-source-fields">
+              <div class="control-group">
+                <label for="links-input" class="shorts-heading">Video link</label>
+                <textarea id="links-input" rows="3" placeholder="https://youtu.be/…" aria-describedby="shorts-link-help"></textarea>
+                <small id="shorts-link-help">Use one authorized YouTube link per line, or choose an approved campaign source below.</small>
+              </div>
+              <div class="shorts-input-row">
+                <div class="control-group">
+                  <label for="shorts-campaign-select">Campaign</label>
+                  <select id="shorts-campaign-select"><option value="">Standalone Short</option></select>
+                </div>
+                <button type="button" id="shorts-new-campaign" class="btn btn-secondary btn-sm">New campaign</button>
+                <button type="button" id="shorts-edit-campaign" class="btn btn-secondary btn-sm" hidden>Edit campaign</button>
+              </div>
+              <div id="shorts-approved-source-row" class="control-group" hidden>
+                <label for="shorts-approved-source">Approved source</label>
+                <select id="shorts-approved-source"></select>
+                <small id="shorts-source-message"></small>
+              </div>
+              <div id="shorts-campaign-rules" class="shorts-callout" hidden></div>
+              <details id="shorts-local-source" class="shorts-disclosure">
+                <summary>Import an authorized video file</summary>
+                <div class="shorts-input-row">
+                  <div class="control-group">
+                    <label for="shorts-source-file">Source file</label>
+                    <input type="file" id="shorts-source-file" accept="video/*,.mp4,.mov,.webm,.mkv">
+                  </div>
+                  <button type="button" id="shorts-attach-source" class="btn btn-secondary btn-sm">Attach file</button>
+                  <button type="button" id="shorts-remove-source" class="btn btn-secondary btn-sm" hidden>Remove file</button>
+                </div>
+                <label class="shorts-checkbox"><input type="checkbox" id="shorts-file-authorized"> I have permission to use this source.</label>
+                <p id="shorts-file-status" class="shorts-inline-status" role="status"></p>
+              </details>
+              <div class="shorts-field-grid">
+                <label class="shorts-checkbox"><input type="checkbox" id="shorts-clip-only" checked> Clip only</label>
+                <div class="control-group" id="shorts-framing-row">
+                  <label for="shorts-framing">Framing</label>
+                  <select id="shorts-framing"><option value="full_center_crop">Vertical crop</option><option value="full_blur_bg">Blurred source fill</option></select>
+                </div>
+                <div class="control-group">
+                  <label for="shorts-clip-count">Clips per video</label>
+                  <input type="number" id="shorts-clip-count" value="1" min="1" max="5" step="1">
+                </div>
+                <div class="control-group">
+                  <label for="shorts-audio-cleanup">Dialogue cleanup</label>
+                  <select id="shorts-audio-cleanup"><option value="auto">Auto</option><option value="off">Off</option></select>
+                </div>
+              </div>
             </div>
-            <textarea id="links-input" placeholder="https://www.youtube.com/watch?v=... : Focus on the AI debate&#10;https://youtu.be/... : Extract the funniest blooper"></textarea>
-            <div id="links-results" class="links-results" style="display: none; font-family: monospace; font-size: 12px; margin-top: 6px;"></div>
+
+            <details class="shorts-disclosure">
+              <summary>Publishing preferences</summary>
+              <div class="shorts-field-grid">
+                <div class="control-group">
+                  <label for="shorts-sound-mode">YouTube sound</label>
+                  <select id="shorts-sound-mode" aria-describedby="shorts-sound-finish-note"><option value="recommend" selected>Recommend current tracks</option><option value="manual">Choose a track manually</option><option value="off">No added sound</option></select>
+                </div>
+                <div class="control-group" id="shorts-sound-region-row" hidden>
+                  <label for="shorts-sound-region">Chart market</label>
+                  <input id="shorts-sound-region" maxlength="2" placeholder="US or blank for global">
+                </div>
+              </div>
+              <div class="control-group" id="shorts-sound-track-row" hidden>
+                <label for="shorts-sound-track">Track name or YouTube sound link</label>
+                <input id="shorts-sound-track" type="text" maxlength="300">
+              </div>
+              <label class="shorts-checkbox"><input type="checkbox" id="shorts-native-collab"> Invite collaborators in YouTube Studio</label>
+              <label class="shorts-checkbox" id="shorts-override-collab-row" hidden><input type="checkbox" id="shorts-override-collab"> Override campaign collaborators for these clips</label>
+              <div class="control-group" id="shorts-collab-row" hidden>
+                <label for="shorts-collab-handles">Creator handles or channel IDs</label>
+                <input id="shorts-collab-handles" type="text" placeholder="@creator, @cohost">
+              </div>
+            </details>
+            <p class="shorts-inline-note" id="shorts-sound-finish-note">Add the chosen track in YouTube’s Shorts editor to finish publishing.</p>
+
+            <details class="shorts-disclosure shorts-advanced">
+              <summary>Advanced editing and upload</summary>
 
             <div class="accordion">
               <details>
@@ -400,7 +480,7 @@
                 </select>
               </div>
 
-              <div class="control-group">
+              <div class="control-group shorts-gameplay-control">
                 <label for="video-mode-select">Video Mode</label>
                 <select id="video-mode-select" onchange="onVideoModeChange()">
                   <option value="background" selected>Gameplay background: Subway Surfers / Minecraft</option>
@@ -408,7 +488,7 @@
                 </select>
               </div>
 
-              <div class="control-group">
+              <div class="control-group shorts-gameplay-control">
                 <label for="layout-mode-select">Layout Mode</label>
                 <select id="layout-mode-select" onchange="syncLayoutCards()">
                   <option value="split_50_50" selected>50/50 Split (Host + Gameplay)</option>
@@ -455,7 +535,7 @@
                 </select>
               </div>
 
-              <div class="control-group">
+              <div class="control-group shorts-gameplay-control">
                 <label for="background-select">Background Theme</label>
                 <select id="background-select" onchange="updatePhoneCanvasPreview()">
                   <option value="minecraft" selected>Minecraft Parkour</option>
@@ -484,9 +564,9 @@
               <div class="control-group">
                 <label for="privacy-status-select">YouTube Visibility</label>
                 <select id="privacy-status-select">
-                  <option value="public" selected>Public</option>
+                  <option value="public">Public</option>
                   <option value="unlisted">Unlisted</option>
-                  <option value="private">Private</option>
+                  <option value="private" selected>Private</option>
                 </select>
               </div>
             </div>
@@ -593,22 +673,25 @@
               </label>
               <span class="toggle-label">Auto-enqueue to Scheduler upon render completion</span>
             </div>
+            </details>
 
             <!-- Ingestion Action Buttons -->
             <div class="action-buttons-row">
               <button id="preview-links-btn" type="button" class="btn btn-secondary" onclick="previewLinks()">
-                🔍 Preview Links
+                Preview links
               </button>
               <button id="submit-btn" type="submit" class="btn btn-primary">
-                ⚡ Start Pipeline
+                Generate Shorts
               </button>
             </div>
 
-            <!-- Live Links Preview Strip Container -->
+            <div id="links-results" class="links-results" role="status" style="display: none;"></div>
             <div id="links-preview-container" class="links-preview-container" style="display: none;"></div>
           </form>
         </div>
 
+        <details class="shorts-disclosure shorts-other-tools">
+          <summary>Other creation tools</summary>
         <!-- Narrated Story Short Card -->
         <div class="card story-card">
           <div class="card-title">
@@ -768,8 +851,9 @@
           </div>
         </div>
 
+        </details>
         <!-- Gameplay Backgrounds Panel -->
-        <div class="card gameplay-card">
+        <div class="card gameplay-card shorts-gameplay-control">
           <div class="card-title">
             <span>🎮 Gameplay Backgrounds</span>
             <span class="gameplay-badge" id="bg-clips-indicator">Minecraft: 0 clips | Subway Surfers: 0 clips</span>
@@ -801,7 +885,7 @@
       </section>
 
       <!-- Center Column: 📱 Interactive 9:16 Live Phone Mockup Previewer -->
-      <section class="studio-canvas-pane">
+      <section class="studio-canvas-pane" data-shorts-panel="source">
         <div class="card phone-canvas-card">
           <div class="card-title phone-canvas-header">
             <div class="canvas-title-wrap">
@@ -977,10 +1061,20 @@
       </section>
 
       <!-- Right Column: Job Queue & Active Progress -->
-      <section class="right-pane">
+      <section class="shorts-review-card card" data-shorts-panel="review" aria-labelledby="shorts-review-title">
+        <h3 id="shorts-review-title" class="shorts-heading" tabindex="-1">Clip preview</h3>
+        <p id="shorts-review-empty">Choose Preview on a rendered clip to compare it with its transcript and edit settings.</p>
+        <video id="shorts-review-video" controls playsinline preload="metadata" hidden></video>
+        <div id="shorts-review-actions" class="shorts-action-row" hidden>
+          <button type="button" id="shorts-review-edit" class="btn btn-secondary">Edit clip</button>
+          <button type="button" id="shorts-review-publish" class="btn btn-primary">Continue to Publish</button>
+        </div>
+      </section>
+
+      <section class="right-pane" data-shorts-panel="review">
         <div class="card queue-card">
           <div class="card-title">
-            <span>📋 Job Queue &amp; Live Status</span>
+            <span>Clip queue</span>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
               <span id="parallel-workers-badge" class="badge" title="Active parallel rendering threads">⚡ 0/3 Workers</span>
               <button class="btn btn-icon btn-sm" onclick="refreshDashboard()" title="Refresh">🔄</button>
@@ -1039,10 +1133,19 @@
           </div>
         </div>
       </section>
+      <section class="card shorts-publish-card" data-shorts-panel="publish" aria-labelledby="shorts-publish-title">
+        <h3 id="shorts-publish-title" class="shorts-heading" tabindex="-1">Publish</h3>
+        <div class="control-group">
+          <label for="shorts-publish-job">Clip</label>
+          <select id="shorts-publish-job"><option value="">Choose a rendered clip</option></select>
+        </div>
+        <p id="shorts-publish-status" class="shorts-inline-status" role="status"></p>
+        <div id="shorts-publish-content"></div>
+      </section>
     </div>
 
     <!-- Real-Time SSE Log Console -->
-    <section class="log-console-section">
+    <section class="log-console-section" data-shorts-panel="review">
       <div class="card log-card" id="log-console">
         <div class="log-header">
           <div class="log-title-area">
@@ -2623,11 +2726,11 @@
             <div class="trimmer-controls-grid">
               <div class="control-group">
                 <label for="edit-start-sec">Start Timestamp (Seconds)</label>
-                <input type="number" id="edit-start-sec" step="0.1" min="0" value="0.0" oninput="updateTrimmerDuration()">
+                <input type="number" id="edit-start-sec" step="any" min="0" value="0.0" oninput="updateTrimmerDuration()">
               </div>
               <div class="control-group">
                 <label for="edit-end-sec">End Timestamp (Seconds)</label>
-                <input type="number" id="edit-end-sec" step="0.1" min="1" value="45.0" oninput="updateTrimmerDuration()">
+                <input type="number" id="edit-end-sec" step="any" min="0" value="45.0" oninput="updateTrimmerDuration()">
               </div>
               <div class="control-group trimmer-duration-col">
                 <label>Total Duration</label>
@@ -2638,7 +2741,7 @@
               <div class="control-group trimmer-action-col">
                 <label>&nbsp;</label>
                 <button type="button" id="apply-trim-btn" class="btn btn-secondary btn-sm" onclick="applyJobTrim()">
-                  ✂️ Save Trim Range
+                  Save trim range
                 </button>
               </div>
             </div>
@@ -2675,6 +2778,11 @@
             </div>
 
             <div class="settings-grid">
+              <label class="shorts-checkbox"><input type="checkbox" id="edit-clip-only"> Clip only</label>
+              <div class="control-group">
+                <label for="edit-audio-cleanup">Dialogue cleanup</label>
+                <select id="edit-audio-cleanup"><option value="auto">Auto</option><option value="off">Off</option></select>
+              </div>
               <div class="control-group">
                 <label for="edit-layout-mode">Layout Mode</label>
                 <select id="edit-layout-mode">
@@ -2727,7 +2835,7 @@
                 <input type="text" id="edit-watermark" placeholder="@YourChannel">
               </div>
 
-              <div class="control-group">
+              <div class="control-group" id="edit-gameplay-row">
                 <label for="edit-background-category">Background Gameplay</label>
                 <select id="edit-background-category">
                   <option value="minecraft">Minecraft Parkour</option>
@@ -2799,6 +2907,41 @@
 
         <!-- Tab 3: YouTube Publishing & Schedule -->
         <div class="editor-tab-pane" id="editor-pane-publish" style="display: none;">
+          <div class="editor-section-card shorts-editor-metadata">
+            <div class="section-card-title">Post details</div>
+            <p class="shorts-callout" id="edit-campaign-rules" hidden></p>
+            <div class="control-group">
+              <label for="edit-publish-title">Publish title</label>
+              <input type="text" id="edit-publish-title" maxlength="100" placeholder="Use generated title">
+            </div>
+            <div class="control-group">
+              <label for="edit-publish-description">Description</label>
+              <textarea id="edit-publish-description" rows="4" maxlength="5000" placeholder="Use generated description"></textarea>
+            </div>
+            <div class="control-group">
+              <label for="edit-publish-hashtags">Hashtags</label>
+              <input type="text" id="edit-publish-hashtags" placeholder="Use generated hashtags">
+            </div>
+            <label class="shorts-checkbox"><input type="checkbox" id="edit-native-collab"> Invite collaborators in YouTube Studio</label>
+            <div class="control-group" id="edit-collaborator-row">
+              <label for="edit-collaborators">Creator handles or channel IDs</label>
+              <input type="text" id="edit-collaborators" placeholder="@creator, @cohost">
+            </div>
+            <div class="shorts-field-grid">
+              <div class="control-group">
+                <label for="edit-sound-mode">YouTube sound</label>
+                <select id="edit-sound-mode"><option value="off">No added sound</option><option value="recommend">Recommend current tracks</option><option value="manual">Choose a track manually</option></select>
+              </div>
+              <div class="control-group" id="edit-sound-region-row" hidden>
+                <label for="edit-sound-region">Chart market</label>
+                <input type="text" id="edit-sound-region" maxlength="2" placeholder="US or blank for global">
+              </div>
+            </div>
+            <div class="control-group" id="edit-sound-track-row" hidden>
+              <label for="edit-sound-track">Track name or YouTube sound link</label>
+              <input type="text" id="edit-sound-track" maxlength="300">
+            </div>
+          </div>
           <div class="editor-section-card">
             <div class="section-card-title">YouTube Metadata &amp; Compliance Overrides</div>
             <div class="settings-grid">
@@ -2856,11 +2999,80 @@
 
       <div class="modal-footer studio-modal-footer">
         <button class="btn btn-secondary btn-sm" onclick="closeEditJobModal()">Cancel</button>
-        <button id="save-job-edit-btn" class="btn btn-primary btn-sm" onclick="saveJobMetadata()">💾 Save Metadata</button>
-        <button id="rerender-job-btn" class="btn btn-primary-gradient btn-sm" onclick="rerenderJob()" title="Re-runs only Stages 7 &amp; 8 with updated layout, subtitles &amp; grading without re-downloading!">⚡ Fast Re-Burn Subtitles &amp; Layout</button>
+        <button id="save-job-edit-btn" class="btn btn-primary btn-sm" onclick="saveJobMetadata()">Save clip settings</button>
+        <button id="rerender-job-btn" class="btn btn-primary-gradient btn-sm" onclick="rerenderJob()">Render changes</button>
       </div>
     </div>
   </div>
+
+  <dialog id="shorts-campaign-dialog" class="shorts-dialog" aria-labelledby="shorts-campaign-dialog-title">
+    <form id="shorts-campaign-form">
+      <div class="shorts-dialog-header">
+        <h3 id="shorts-campaign-dialog-title">New campaign</h3>
+        <button type="button" class="btn btn-secondary btn-sm" id="shorts-campaign-close" aria-label="Close campaign editor">Close</button>
+      </div>
+      <div class="shorts-field-grid">
+        <div class="control-group"><label for="campaign-name">Name</label><input id="campaign-name" type="text" maxlength="120" required></div>
+        <div class="control-group"><label for="campaign-provider">Provider</label><input id="campaign-provider" type="text" maxlength="60" placeholder="Vyro or another provider"></div>
+      </div>
+      <div class="control-group"><label for="campaign-reference">External reference</label><input id="campaign-reference" type="text" maxlength="2048" placeholder="Campaign link or ID"></div>
+      <div class="control-group"><label for="campaign-brief">Brief</label><textarea id="campaign-brief" rows="3" maxlength="6000"></textarea></div>
+      <fieldset class="shorts-fieldset">
+        <legend>YouTube Shorts rules</legend>
+        <div class="shorts-field-grid">
+          <div class="control-group"><label for="campaign-mentions">Required mentions</label><input type="text" id="campaign-mentions" placeholder="@brand"></div>
+          <div class="control-group"><label for="campaign-hashtags">Required hashtags</label><input type="text" id="campaign-hashtags" placeholder="#campaign"></div>
+          <div class="control-group"><label for="campaign-disclosure">Disclosure</label><select id="campaign-disclosure"><option value="none">No campaign disclosure requirement</option><option value="hashtag">Required disclosure hashtag</option><option value="paid_promotion">YouTube paid promotion label</option></select></div>
+          <div class="control-group" id="campaign-disclosure-hashtag-row" hidden><label for="campaign-disclosure-hashtag">Disclosure hashtag</label><input type="text" id="campaign-disclosure-hashtag" placeholder="#ad"></div>
+        </div>
+        <p class="shorts-inline-note">Post type: regular YouTube Short.</p>
+        <label class="shorts-checkbox"><input id="campaign-collab-allowed" type="checkbox" checked> Allow collaborator posting</label>
+        <label class="shorts-checkbox"><input id="campaign-collab-required" type="checkbox"> Require a native YouTube collaboration</label>
+      </fieldset>
+      <fieldset class="shorts-fieldset">
+        <legend>Collaborators</legend>
+        <div id="campaign-collaborators"></div>
+        <button type="button" id="campaign-add-collaborator" class="btn btn-secondary btn-sm">Add collaborator</button>
+      </fieldset>
+      <fieldset class="shorts-fieldset">
+        <legend>Approved sources</legend>
+        <p class="shorts-inline-note">For Frame.io, keep the share link as a reference and attach the file you downloaded with permission.</p>
+        <div id="campaign-sources"></div>
+        <button type="button" id="campaign-add-source" class="btn btn-secondary btn-sm">Add source</button>
+      </fieldset>
+      <p id="shorts-campaign-status" role="status" class="shorts-inline-status"></p>
+      <div class="shorts-action-row">
+        <button type="button" id="shorts-archive-campaign" class="btn btn-danger" hidden>Archive campaign</button>
+        <button type="submit" id="shorts-save-campaign" class="btn btn-primary">Save campaign</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="campaign-collaborator-template">
+    <div class="shorts-campaign-row">
+      <div class="shorts-field-grid">
+        <label>Display name<input name="display_name" type="text" maxlength="100" required></label>
+        <label>Role<input name="role" type="text" maxlength="80"></label>
+        <label>YouTube handle<input name="youtube_handle" type="text" placeholder="@creator"></label>
+        <label>YouTube channel ID<input name="youtube_channel_id" type="text" placeholder="UC…"></label>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" data-remove-campaign-row>Remove collaborator</button>
+    </div>
+  </template>
+  <template id="campaign-source-template">
+    <div class="shorts-campaign-row">
+      <div class="shorts-field-grid">
+        <label>Label<input name="title" type="text" maxlength="120"></label>
+        <label>YouTube or Frame.io link<input name="url" type="url" maxlength="2048"></label>
+        <label>Allowed start (seconds)<input name="allowed_start" type="number" min="0" step="any"></label>
+        <label>Allowed end (seconds)<input name="allowed_end" type="number" min="0" step="any"></label>
+        <label>Authorized file<input name="media_file" type="file" accept="video/*,.mp4,.mov,.webm,.mkv"></label>
+      </div>
+      <label class="shorts-checkbox"><input name="media_authorized" type="checkbox"> I have permission to use this source file.</label>
+      <p class="shorts-inline-status" data-campaign-media-status role="status"></p>
+      <button type="button" class="btn btn-secondary btn-sm" data-remove-campaign-row>Remove source</button>
+    </div>
+  </template>
 
   <!-- Toast Notification Container -->
   <div id="toast-container" class="toast-container"></div>
@@ -2872,5 +3084,6 @@
   <script src="/static/js/05-research.js"></script>
   <script src="/static/js/06-analytics.js"></script>
   <script src="/static/js/07-wojak-studio.js"></script>
+  <script src="/static/js/08-shorts-workflow.js"></script>
 </body>
 </html>

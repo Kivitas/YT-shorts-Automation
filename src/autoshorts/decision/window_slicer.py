@@ -771,6 +771,38 @@ def _normalize_words(raw: Any) -> list[dict[str, Any]]:
     return words
 
 
+def _segments_in_range(
+    segments: list[dict[str, Any]], lower: float, upper: float
+) -> list[dict[str, Any]]:
+    """Keep complete words at permission boundaries and retain absolute timestamps."""
+    contained = []
+    for segment in segments:
+        start = segment["start"]
+        end = segment["end"]
+        if lower <= start < end <= upper:
+            words = segment.get("words") or []
+            if all(lower <= word["start"] < word["end"] <= upper for word in words):
+                contained.append(segment)
+                continue
+        if start >= upper or end <= lower:
+            continue
+        words = [
+            word
+            for word in segment.get("words") or []
+            if lower <= word["start"] < word["end"] <= upper and word["word"].strip()
+        ]
+        if words:
+            contained.append(
+                {
+                    "start": words[0]["start"],
+                    "end": max(word["end"] for word in words),
+                    "text": " ".join(word["word"].strip() for word in words),
+                    "words": words,
+                }
+            )
+    return contained
+
+
 def _snap_to_word_onset(
     t: float, words: Sequence[dict[str, Any]], word_starts: Sequence[float]
 ) -> float:
@@ -843,6 +875,8 @@ def slice_transcript_windows(
     skip_sponsors: bool = True,
     word_boundaries: bool = True,
     hook_first: bool = True,
+    start_seconds: float | None = None,
+    end_seconds: float | None = None,
 ) -> list[ClipCandidate]:
     """Generate 30-60 second candidate transcript windows with sentence boundary snapping.
 
@@ -859,6 +893,11 @@ def slice_transcript_windows(
     HOOK_FIRST_WINDOW_SECONDS contain a strong hook, so hook-led windows win start selection.
     """
     segments = _normalize_segments(transcript)
+    lower = 0.0 if start_seconds is None else start_seconds
+    upper = math.inf if end_seconds is None else end_seconds
+    restricted = start_seconds is not None or end_seconds is not None
+    if restricted:
+        segments = _segments_in_range(segments, lower, upper)
     if not segments:
         return []
 
@@ -870,8 +909,8 @@ def slice_transcript_windows(
     word_starts = [w["start"] for w in all_words]
 
     def _build_candidate(start_t: float, end_t: float, text_str: str) -> ClipCandidate:
-        s_t = round(start_t, 2)
-        e_t = round(end_t, 2)
+        s_t = max(lower, round(start_t, 2))
+        e_t = min(upper, round(end_t, 2))
         return ClipCandidate(
             start=s_t,
             end=e_t,
@@ -886,7 +925,7 @@ def slice_transcript_windows(
     if not math.isfinite(stride_seconds) or stride_seconds < 1.0:
         stride_seconds = 1.0
     total_duration = max(s["end"] for s in segments)
-    if total_duration < min_duration_seconds:
+    if total_duration - lower < min_duration_seconds:
         # Transcript shorter than min_duration: return single candidate if not empty
         full_text = " ".join(s["text"] for s in segments)
         return [
@@ -911,7 +950,7 @@ def slice_transcript_windows(
     # Anchors: the regular stride grid plus every detected topic start, so a clip that opens
     # exactly where a topic begins is always a candidate (the grid alone can miss it by seconds).
     anchor_times = []
-    grid_t = 0.0
+    grid_t = lower
     while grid_t + min_duration_seconds <= total_duration:
         anchor_times.append(grid_t)
         grid_t += stride_seconds
@@ -979,8 +1018,9 @@ def slice_transcript_windows(
                 best_start_idx = candidate_idx
 
         start_idx = best_start_idx
-        actual_start = (
-            _padded_start(segments, start_idx) if word_boundaries else segments[start_idx]["start"]
+        actual_start = max(
+            lower,
+            _padded_start(segments, start_idx) if word_boundaries else segments[start_idx]["start"],
         )
 
         # 2. Locate end segment snapped strictly to the end of a sentence or clause
@@ -1051,11 +1091,19 @@ def slice_transcript_windows(
         logger.warning(
             "Window selection fallback: no window met duration criteria, using full transcript as one candidate"
         )
-        full_text = " ".join(s["text"] for s in segments)
+        fallback_end = min(total_duration, segments[0]["start"] + max_duration_seconds)
+        fallback_segments = (
+            _segments_in_range(segments, segments[0]["start"], fallback_end)
+            if restricted
+            else segments
+        )
+        if not fallback_segments:
+            return []
+        full_text = " ".join(s["text"] for s in fallback_segments)
         candidates.append(
             _build_candidate(
                 segments[0]["start"],
-                min(total_duration, segments[0]["start"] + max_duration_seconds),
+                fallback_segments[-1]["end"] if restricted else fallback_end,
                 full_text,
             )
         )
@@ -1095,6 +1143,8 @@ def generate_candidate_windows(
     skip_sponsors: bool = True,
     word_boundaries: bool = True,
     hook_first: bool = True,
+    start_seconds: float | None = None,
+    end_seconds: float | None = None,
     **kwargs: Any,
 ) -> list[ClipCandidate]:
     """Alias for slice_transcript_windows with flexible keyword argument support."""
@@ -1119,6 +1169,8 @@ def generate_candidate_windows(
         skip_sponsors=skip_sponsors,
         word_boundaries=word_boundaries,
         hook_first=hook_first,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
     )
 
 

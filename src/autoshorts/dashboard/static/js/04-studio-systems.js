@@ -254,6 +254,7 @@ function selectLayoutMode(layout) {
 function syncLayoutCards() {
   const sel = document.getElementById("layout-mode-select");
   if (!sel) return;
+  shortsConstrainLayout();
   const val = sel.value || "split_50_50";
   const cards = document.querySelectorAll("#layout-cards-grid .layout-card");
   cards.forEach(c => {

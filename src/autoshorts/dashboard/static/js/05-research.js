@@ -136,6 +136,14 @@ async function sendToPipeline(url, focusPrompt, profileId) {
   // pipeline-handoff endpoint queued a second job for the same URL, and that endpoint
   // ignored profile_id anyway.
 
+  // A research link begins a standalone draft without inheriting a campaign source.
+  const campaign = document.getElementById("shorts-campaign-select");
+  if (campaign && campaign.value) {
+    campaign.value = "";
+    shortsSetupCampaign();
+  }
+  removeShortsSource();
+
   // Populate Studio Ingestion Box
   const linksInput = document.getElementById("links-input");
   if (linksInput) {
@@ -154,6 +162,7 @@ async function sendToPipeline(url, focusPrompt, profileId) {
 
   showToast(`⚡ Added to Studio Pipeline: ${url.slice(0, 32)}...`);
   switchMainView("view-studio");
+  selectShortsStep("source");
 
   // Scroll to ingestion box
   const formEl = document.getElementById("submit-jobs-form");

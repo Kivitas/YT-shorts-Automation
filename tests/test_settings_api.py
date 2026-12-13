@@ -702,10 +702,12 @@ def test_api_batch_retry_and_batch_clean(settings_client: dict[str, Any]):
 
 
 def test_api_submit_jobs_with_style_preset_and_privacy(settings_client: dict[str, Any]):
-    """Verify submit_jobs updates style_preset and privacy_status on submission."""
+    """Verify submission applies overrides to the job without changing other clips."""
     client: TestClient = settings_client["client"]
     pipe = settings_client["pipeline"]
     pipe.submit_links.return_value = []
+    original_privacy = pipe.config.upload.privacy_status
+    original_style = pipe.config.subtitles.style_preset
 
     req_payload = {
         "links": "https://youtube.com/watch?v=dQw4w9WgXcQ",
@@ -714,8 +716,11 @@ def test_api_submit_jobs_with_style_preset_and_privacy(settings_client: dict[str
     }
     resp = client.post("/api/jobs/submit", json=req_payload)
     assert resp.status_code == 200
-    assert pipe.config.upload.privacy_status == "public"
-    assert getattr(pipe.config.subtitles, "style_preset", None) == "neon"
+    submitted = pipe.submit_links.call_args.kwargs["job_options"]
+    assert submitted["privacy_status"] == "public"
+    assert submitted["style_preset"] == "neon"
+    assert pipe.config.upload.privacy_status == original_privacy
+    assert pipe.config.subtitles.style_preset == original_style
 
 
 def test_api_studio_profiles(settings_client: dict[str, Any]):
@@ -851,9 +856,11 @@ def test_api_job_trim(settings_client: dict[str, Any]):
     reloaded = state_mgr.get_job(job.id)
     assert reloaded.selected_clips[0].candidate.start == 5.0
     assert reloaded.selected_clips[0].candidate.end == 35.0
-    assert reloaded.edl.hook_in_sec == 5.0
-    assert reloaded.edl.hook_out_sec == 35.0
+    # The source ranges move, while the new EDL starts at zero in the new raw cut.
+    assert reloaded.edl.hook_in_sec == 0.0
+    assert reloaded.edl.hook_out_sec == 30.0
     assert len(reloaded.edl.jump_cuts) == 1
+    assert trim_data["rerender_required"] is True
 
     # 2. Invalid trim: start >= end
     bad_res1 = client.post(f"/api/jobs/{job.id}/trim", json={"start_sec": 40.0, "end_sec": 20.0})
