@@ -202,7 +202,7 @@ def _format_timestamp(total_ms: int, *, with_hours: bool) -> str:
     return f"{base}.{ms:03d}" if ms else base
 
 
-def format_section_arg(start_sec: float, end_sec: float) -> str:
+def format_section_arg(start_sec: float, end_sec: float, *, exact_bounds: bool = False) -> str:
     """Format start and end timestamps into yt-dlp --download-sections string.
 
     Produces '*MM:SS-MM:SS' format (or '*HH:MM:SS-HH:MM:SS' for videos over 1 hour).
@@ -226,8 +226,8 @@ def format_section_arg(start_sec: float, end_sec: float) -> str:
     Raises:
         ValueError: If the section is empty or inverted after clamping to millisecond precision.
     """
-    s_ms = max(0, _timestamp_ms(start_sec, round_up=False))
-    e_ms = _timestamp_ms(end_sec, round_up=True)
+    s_ms = max(0, _timestamp_ms(start_sec, round_up=exact_bounds))
+    e_ms = _timestamp_ms(end_sec, round_up=not exact_bounds)
     if e_ms <= s_ms:
         raise ValueError(
             f"section end {end_sec!r}s must be after start {start_sec!r}s (non-empty range required)"
@@ -850,6 +850,14 @@ class Downloader:
             self._store_in_cache(result, cached)
             return result
 
+    def download_bounded_section(
+        self, url: str, start_sec: float, end_sec: float, output_path: Path
+    ) -> Path:
+        """Download an approved range with frame-accurate cutting on every retry."""
+        return self._download_section_uncached(
+            url, start_sec, end_sec, output_path, exact_bounds=True
+        )
+
     def _section_cache_key(self, url: str, start_sec: float, end_sec: float) -> str:
         vid = extract_video_id(url)
         s_ms = max(0, _timestamp_ms(start_sec, round_up=False))
@@ -932,6 +940,8 @@ class Downloader:
         end_sec: float,
         output_path: Path,
         diagnostics: dict[str, Any] | None = None,
+        *,
+        exact_bounds: bool = False,
     ) -> Path:
         """Run one section download with its temp token registered as active.
 
@@ -943,7 +953,13 @@ class Downloader:
             _ACTIVE_TEMP_TOKENS.add(token)
         try:
             return self._download_section_attempts(
-                url, start_sec, end_sec, output_path, diagnostics, token
+                url,
+                start_sec,
+                end_sec,
+                output_path,
+                diagnostics,
+                token,
+                exact_bounds=exact_bounds,
             )
         finally:
             with _ACTIVE_TOKENS_GUARD:
@@ -957,6 +973,8 @@ class Downloader:
         output_path: Path,
         diagnostics: dict[str, Any] | None,
         unique_token: str,
+        *,
+        exact_bounds: bool = False,
     ) -> Path:
         """Download strictly the requested timestamp slice using yt-dlp --download-sections.
 
@@ -990,7 +1008,7 @@ class Downloader:
         dest.parent.mkdir(parents=True, exist_ok=True)
 
         try:
-            section_arg = format_section_arg(start_sec, end_sec)
+            section_arg = format_section_arg(start_sec, end_sec, exact_bounds=exact_bounds)
         except (ValueError, OverflowError) as exc:
             raise DownloadError(f"Invalid section for {canonical_url}: {exc}") from exc
         # Fail fast on a full disk and sweep long-dead partials from earlier crashed runs.
@@ -1072,9 +1090,13 @@ class Downloader:
                 # permissive ladder so a odd upload still yields a muxed clip.
                 attempt_cmd[attempt_cmd.index("-f") + 1] = FALLBACK_FORMAT_SPEC
             if (
-                last_fail_kind == "timeout"
-                or (last_error and "timed out" in str(last_error).lower())
-            ) and "--force-keyframes-at-cuts" in attempt_cmd:
+                not exact_bounds
+                and (
+                    last_fail_kind == "timeout"
+                    or (last_error and "timed out" in str(last_error).lower())
+                )
+                and "--force-keyframes-at-cuts" in attempt_cmd
+            ):
                 logger.info(
                     "Dropping --force-keyframes-at-cuts on attempt %d for %s to avoid transcoding timeout",
                     attempt,

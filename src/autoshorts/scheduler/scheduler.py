@@ -16,7 +16,7 @@ from typing import Any
 
 from autoshorts.core.config import SchedulerConfig, Settings, UploadConfig
 from autoshorts.core.contracts import Cleaner, Uploader
-from autoshorts.core.exceptions import AutoShortsError, QuotaExhaustedError
+from autoshorts.core.exceptions import AutoShortsError, QuotaExhaustedError, UploadError
 from autoshorts.core.models import JobStatus, UploadResult, resolve_verification
 from autoshorts.core.state_manager import StateManager
 from autoshorts.quota.quota_tracker import QuotaTracker
@@ -24,6 +24,15 @@ from autoshorts.scheduler.originality import find_similar_title, resolve_altered
 from autoshorts.scheduler.power_management import allow_system_sleep, prevent_system_sleep
 from autoshorts.scheduler.slot_generator import SlotGenerator
 from autoshorts.uploader.errors import QuotaExceededError
+from autoshorts.uploader.handoff import (
+    automatic_upload_blocker,
+    handoff_state,
+    has_paid_promotion,
+    publication_lock,
+    published_video_url,
+    select_job_uploader,
+    track_remote_upload,
+)
 from autoshorts.uploader.studio_playwright import PlaywrightStudioUploader
 from autoshorts.uploader.verifier import YouTubeVerifier
 from autoshorts.uploader.youtube_api import YouTubeApiUploader
@@ -41,6 +50,10 @@ class SchedulerCapError(AutoShortsError):
 
 class SchedulerQuotaError(AutoShortsError):
     """Raised when an operation is attempted without available quota."""
+
+
+class SchedulerClaimError(AutoShortsError):
+    """Raised when a queue slot was claimed by another worker."""
 
 
 class SpreadScheduler:
@@ -188,6 +201,11 @@ class SpreadScheduler:
         If target_time is None, computes a jittered slot after the last pending slot or now.
         Returns the assigned scheduled_time.
         """
+        blocker = automatic_upload_blocker(
+            self.state_manager.get_job(job_id), default_upload_mode=self._upload_mode()
+        )
+        if blocker:
+            raise UploadError(blocker)
         now = self.clock()
         similar_delay = self._originality_delay(job_id, title)
         if target_time is None:
@@ -288,7 +306,12 @@ class SpreadScheduler:
                 f"Cannot upload now: Rolling hourly limit ({self.config.max_per_rolling_hour}/hr) reached."
             )
 
-        if not self.quota_tracker.can_upload():
+        job = self.state_manager.get_job(job_id)
+        blocker = automatic_upload_blocker(job, default_upload_mode=self._upload_mode())
+        if blocker:
+            raise UploadError(blocker)
+        mode = getattr(job, "upload_mode", None) or self._upload_mode()
+        if mode != "local" and not self.quota_tracker.can_upload():
             raise SchedulerQuotaError(
                 "Cannot upload now: Upload quota bucket exhausted or reserved for retries."
             )
@@ -301,13 +324,6 @@ class SpreadScheduler:
         slot = next((s for s in pending if s["job_id"] == job_id), None)
         if not slot:
             raise AutoShortsError(f"Job {job_id} not found in pending scheduler queue.")
-
-        slot_id = slot.get("id") or slot.get("job_id")
-        if hasattr(self.state_manager, "claim_scheduled_slot"):
-            if not self.state_manager.claim_scheduled_slot(slot_id):
-                raise AutoShortsError(
-                    f"Job {job_id} slot {slot_id} could not be claimed (already uploading or completed)."
-                )
 
         return self._dispatch_slot(slot)
 
@@ -385,7 +401,7 @@ class SpreadScheduler:
             allow_system_sleep()
             return None
 
-        pending = self.state_manager.get_pending_scheduled_slots()
+        pending = self._automatic_slots()
         if not pending:
             allow_system_sleep()
             return None
@@ -406,7 +422,7 @@ class SpreadScheduler:
         self.sanitize_missed_slots(now)
 
         # Refresh pending slots after sanitization
-        pending = self.state_manager.get_pending_scheduled_slots()
+        pending = self._automatic_slots()
         if not pending:
             return None
 
@@ -432,7 +448,9 @@ class SpreadScheduler:
             return None
 
         # Local export never spends the YouTube upload bucket, so it is not quota-gated.
-        if self._upload_mode() != "local" and not self.quota_tracker.can_upload():
+        queued_job = self.state_manager.get_job(next_slot["job_id"])
+        mode = getattr(queued_job, "upload_mode", None) or self._upload_mode()
+        if mode != "local" and not self.quota_tracker.can_upload():
             fallback_mode = self._quota_fallback_mode()
             if fallback_mode != "studio":
                 logger.warning(f"Upload bucket budget unavailable. Fallback: {fallback_mode}.")
@@ -445,18 +463,36 @@ class SpreadScheduler:
             logger.error("No Uploader configured for scheduler. Cannot dispatch slot.")
             return None
 
-        # Dispatch the upload
-        # Atomically claim slot to prevent concurrent duplicate uploads
-        slot_id = next_slot.get("id") or next_slot.get("job_id")
-        if hasattr(self.state_manager, "claim_scheduled_slot"):
-            if not self.state_manager.claim_scheduled_slot(slot_id):
-                logger.info("Slot %s already claimed by another worker; skipping.", slot_id)
-                return None
+        try:
+            return self._dispatch_slot(next_slot)
+        except SchedulerClaimError as exc:
+            logger.info("%s", exc)
+            return None
 
-        return self._dispatch_slot(next_slot)
+    def _automatic_slots(self) -> list[dict[str, Any]]:
+        return [
+            slot
+            for slot in self.state_manager.get_pending_scheduled_slots()
+            if not automatic_upload_blocker(
+                self.state_manager.get_job(slot["job_id"]), default_upload_mode=self._upload_mode()
+            )
+        ]
 
     def _dispatch_slot(self, slot: dict[str, Any]) -> UploadResult:
         """Internal worker method to upload and record results for a slot."""
+        job_id = slot["job_id"]
+        with publication_lock(job_id):
+            job = self.state_manager.get_job(job_id)
+            blocker = automatic_upload_blocker(job, default_upload_mode=self._upload_mode())
+            if blocker:
+                raise UploadError(blocker)
+            slot_id = slot.get("id") or job_id
+            claim = getattr(self.state_manager, "claim_scheduled_slot", None)
+            if claim is not None and not claim(slot_id):
+                raise SchedulerClaimError(f"Job {job_id} queue slot is no longer available.")
+            return self._dispatch_slot_locked(slot)
+
+    def _dispatch_slot_locked(self, slot: dict[str, Any]) -> UploadResult:
         job_id = slot["job_id"]
         video_path = Path(slot["video_path"])
         title = slot["title"]
@@ -484,17 +520,28 @@ class SpreadScheduler:
             or "unlisted"
         )
 
-        uploader_to_use = self.uploader
+        paid = has_paid_promotion(job)
+        uploader_to_use = select_job_uploader(
+            getattr(job, "upload_mode", None),
+            self.uploader,
+            self.settings or self.config,
+            self.quota_tracker,
+        )
         fell_back_to_studio = False
         effective_privacy = privacy
 
         is_yt_api = (
-            isinstance(self.uploader, YouTubeApiUploader)
-            or type(self.uploader).__name__ == "YouTubeApiUploader"
+            isinstance(uploader_to_use, YouTubeApiUploader)
+            or type(uploader_to_use).__name__ == "YouTubeApiUploader"
         )
 
         # Pre-upload check: if API quota exhausted and fallback is studio
-        if is_yt_api and not self.quota_tracker.can_upload() and fallback_mode == "studio":
+        if (
+            is_yt_api
+            and not self.quota_tracker.can_upload()
+            and fallback_mode == "studio"
+            and not paid
+        ):
             logger.warning(
                 "YouTube API quota exhausted (can_upload is False) for job %s. "
                 "Falling back to YouTube Studio automation.",
@@ -560,6 +607,8 @@ class SpreadScheduler:
                     "thumbnail_path": thumbnail_path,
                     "is_short": is_short,
                 }
+                if paid:
+                    extra_sched_kwargs["paid_product_placement"] = True
                 try:
                     import inspect
 
@@ -573,10 +622,16 @@ class SpreadScheduler:
                 except Exception:
                     kwargs.update({k: v for k, v in extra_sched_kwargs.items() if v is not None})
 
-                result = uploader_to_use.upload(**kwargs)
+                with track_remote_upload(job_obj, uploader_to_use, self.state_manager):
+                    result = uploader_to_use.upload(**kwargs)
             except Exception as up_err:
                 is_quota_err = isinstance(up_err, (QuotaExceededError, QuotaExhaustedError))
-                if is_quota_err and fallback_mode == "studio" and not fell_back_to_studio:
+                if (
+                    is_quota_err
+                    and fallback_mode == "studio"
+                    and not fell_back_to_studio
+                    and not paid
+                ):
                     logger.warning(
                         "Encountered quota exhaustion error (%s) for job %s. "
                         "Falling back to YouTube Studio automation.",
@@ -587,16 +642,25 @@ class SpreadScheduler:
                     uploader_to_use = PlaywrightStudioUploader(config=self.settings or self.config)
                     fell_back_to_studio = True
                     effective_privacy = default_privacy
-                    result = uploader_to_use.upload(
-                        path=video_path,
-                        title=title,
-                        description=description,
-                        tags=tags,
-                        privacy=effective_privacy,
-                        privacy_status=effective_privacy,
-                    )
+                    with track_remote_upload(job_obj, uploader_to_use, self.state_manager):
+                        result = uploader_to_use.upload(
+                            path=video_path,
+                            title=title,
+                            description=description,
+                            tags=tags,
+                            privacy=effective_privacy,
+                            privacy_status=effective_privacy,
+                        )
                 else:
                     raise
+
+            if not result.video_id or getattr(result, "success", True) is False:
+                raise UploadError(f"Uploader returned no successful upload for job {job_id}.")
+            if job_obj:
+                job_obj.upload_result = result
+                if published_video_url(job_obj) and handoff_state(job_obj).get("delivery_unknown"):
+                    job_obj.record_diagnostic("publish_handoff", delivery_unknown=False)
+                self.state_manager.save_job(job_obj)
 
             # Record quota spend if API quota was consumed
             # Only a YouTube API upload spends quota; local export and Studio automation do not.

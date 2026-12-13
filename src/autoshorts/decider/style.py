@@ -5,7 +5,8 @@ mapping of signals already present on a job and returns a ``StyleChoice``.
 Every resolved value is recorded with ``record_decision`` (names
 ``layout_mode`` and ``style_preset``).
 
-Precedence per value (first match wins):
+Clip-only jobs restrict layouts to source crops and source-derived blur.
+For other decisions, precedence per value is first match wins:
 
 1. ``user``: the job already carries a non-default value (the model default
    is ``split_50_50`` for layout and ``neon`` for style). It is kept as-is.
@@ -39,7 +40,8 @@ DEFAULT_STYLE_PRESET = "neon"
 NEUTRAL_BACKGROUND = "none"
 
 # Layouts that render the source video only (no Minecraft/Subway-Surfers gameplay panel).
-NO_GAMEPLAY_LAYOUTS = frozenset({"full_center_crop", "full_blur_bg", "cam_gameplay"})
+CLIPS_ONLY_LAYOUTS = frozenset({"full_center_crop", "full_blur_bg"})
+NO_GAMEPLAY_LAYOUTS = CLIPS_ONLY_LAYOUTS | {"cam_gameplay"}
 CLIPS_ONLY_DEFAULT_LAYOUT = "full_center_crop"
 
 # Decision sources beyond the records.py Literal. They are passed through
@@ -83,21 +85,28 @@ def _recipe_value(ctx: Mapping[str, Any], key: str) -> str | None:
     return _clean(recipe.get(key))
 
 
+def resolve_clips_only_layout(
+    job_layout: Any = None, config_layout: Any = None, clips_only_layout: Any = None
+) -> str:
+    """Keep an explicit source layout and ignore split, camera/gameplay, and stale recipes."""
+    for candidate in (job_layout, config_layout, clips_only_layout):
+        layout = _clean(candidate)
+        if layout in CLIPS_ONLY_LAYOUTS:
+            return cast(str, layout)
+    return CLIPS_ONLY_DEFAULT_LAYOUT
+
+
 def _resolve_layout(ctx: Mapping[str, Any]) -> tuple[str, str, str]:
     cfg = _clean(ctx.get("config_layout_mode")) or DEFAULT_LAYOUT_MODE
     user = _clean(ctx.get("job_layout_mode"))
+    if ctx.get("clips_only") is True:
+        layout = resolve_clips_only_layout(user, cfg, ctx.get("clips_only_layout"))
+        return layout, _SOURCE_USER, "clips-only mode (source video only, no gameplay)"
     if user and user != DEFAULT_LAYOUT_MODE:
         return user, _SOURCE_USER, "layout set by user on the job"
     recipe = _recipe_value(ctx, "layout_mode")
     if recipe:
         return recipe, _SOURCE_RECIPE, "layout from analytics recipe"
-    if ctx.get("clips_only") is True:
-        # Clips-only mode: never a gameplay panel. A configured no-gameplay layout is kept.
-        wanted = _clean(ctx.get("clips_only_layout")) or CLIPS_ONLY_DEFAULT_LAYOUT
-        layout = cfg if cfg in NO_GAMEPLAY_LAYOUTS else wanted
-        if layout not in NO_GAMEPLAY_LAYOUTS:
-            layout = CLIPS_ONLY_DEFAULT_LAYOUT
-        return layout, _SOURCE_USER, "clips-only mode (source video only, no gameplay)"
     is_ranking = _clean(ctx.get("format_kind")) == "ranking"
     if _clean(ctx.get("source_kind")) == "talking_head" and not is_ranking:
         return TALKING_HEAD_LAYOUT, _SOURCE_HEURISTIC, "talking-head source"
@@ -152,12 +161,18 @@ def choose_style(job_context: Mapping[str, Any] | None) -> StyleChoice:
         job_id = _clean(ctx.get("job_id"))
         layout, layout_src, layout_reason = _resolve_layout(ctx)
         style, style_src, style_reason = _resolve_style(ctx)
-        background = _clean(ctx.get("background_category")) or NEUTRAL_BACKGROUND
+        background = NEUTRAL_BACKGROUND
+        if ctx.get("clips_only") is not True:
+            background = _clean(ctx.get("background_category")) or NEUTRAL_BACKGROUND
     except Exception as err:  # never raise: fall back to the config values
         logger.debug("choose_style fell back to config: %s", err)
         ctx = job_context if isinstance(job_context, Mapping) else {}
         return StyleChoice(
-            layout_mode=_clean(ctx.get("config_layout_mode")) or DEFAULT_LAYOUT_MODE,
+            layout_mode=(
+                CLIPS_ONLY_DEFAULT_LAYOUT
+                if ctx.get("clips_only") is True
+                else _clean(ctx.get("config_layout_mode")) or DEFAULT_LAYOUT_MODE
+            ),
             style_preset=_clean(ctx.get("config_style_preset")) or DEFAULT_STYLE_PRESET,
             background_category=NEUTRAL_BACKGROUND,
             reasons={"fallback": "invalid job context"},
@@ -180,6 +195,7 @@ def choose_style(job_context: Mapping[str, Any] | None) -> StyleChoice:
 
 __all__ = [
     "CLIPS_ONLY_DEFAULT_LAYOUT",
+    "CLIPS_ONLY_LAYOUTS",
     "DEFAULT_LAYOUT_MODE",
     "DEFAULT_STYLE_PRESET",
     "NO_GAMEPLAY_LAYOUTS",
@@ -188,4 +204,5 @@ __all__ = [
     "StyleChoice",
     "TALKING_HEAD_LAYOUT",
     "choose_style",
+    "resolve_clips_only_layout",
 ]

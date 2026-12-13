@@ -5154,3 +5154,295 @@ input:checked + .slider:before {
   font-weight: 900;
   text-shadow: 0 0 10px rgba(255, 51, 102, 0.8);
 }
+
+/* Shorts Studio workflow */
+.shorts-studio [hidden],
+.shorts-dialog [hidden],
+.shorts-editor-modal [hidden] {
+  display: none !important;
+}
+
+.shorts-studio[data-shorts-step="source"] [data-shorts-panel]:not([data-shorts-panel="source"]),
+.shorts-studio[data-shorts-step="review"] [data-shorts-panel]:not([data-shorts-panel="review"]),
+.shorts-studio[data-shorts-step="publish"] [data-shorts-panel]:not([data-shorts-panel="publish"]),
+.shorts-studio.shorts-clip-only .shorts-gameplay-control,
+.shorts-studio.shorts-clip-only .layout-card:not([data-layout="full_center_crop"]):not([data-layout="full_blur_bg"]) {
+  display: none;
+}
+
+.shorts-studio-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.shorts-studio-header h2 {
+  margin: 0;
+  font-size: clamp(1.3rem, 3vw, 1.75rem);
+  letter-spacing: -.025em;
+}
+
+.shorts-steps {
+  display: flex;
+  gap: .25rem;
+  padding: .25rem;
+  border: 1px solid #30363d;
+  border-radius: .65rem;
+  background: #0d1117;
+}
+
+.shorts-steps button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #b3bcc9;
+  border-radius: .42rem;
+  min-height: 2.3rem;
+  padding: .35rem .85rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.shorts-steps button[aria-current="step"] {
+  border-color: #53657d;
+  background: #243247;
+  color: #fff;
+  font-weight: 600;
+}
+
+.shorts-studio :focus-visible,
+.shorts-dialog :focus-visible,
+.shorts-editor-modal :focus-visible {
+  outline: 2px solid #82b8ff;
+  outline-offset: 3px;
+}
+
+.shorts-studio .workspace-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 360px);
+}
+
+.shorts-studio[data-shorts-step="review"] .workspace-grid {
+  grid-template-columns: minmax(260px, 370px) minmax(0, 1fr);
+}
+
+.shorts-studio[data-shorts-step="publish"] .workspace-grid {
+  grid-template-columns: minmax(0, 780px);
+  justify-content: center;
+}
+
+.shorts-studio .right-pane {
+  grid-column: auto;
+}
+
+.shorts-heading {
+  color: #e6edf3;
+  font-size: 1.2rem;
+  font-weight: 650;
+  margin: 0 0 .5rem;
+}
+
+.shorts-source-fields,
+.shorts-editor-metadata,
+.shorts-dialog form {
+  display: grid;
+  gap: .85rem;
+  min-width: 0;
+}
+
+.shorts-studio small,
+.shorts-inline-note,
+.shorts-inline-status,
+.shorts-review-card p {
+  color: #b3bcc9;
+  font-size: .86rem;
+  line-height: 1.55;
+}
+
+.shorts-inline-status:empty {
+  margin: 0;
+}
+
+.shorts-inline-status[data-error="true"] {
+  color: #ff9b9b;
+}
+
+.shorts-input-row,
+.shorts-action-row {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+
+.shorts-input-row .control-group {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+
+.shorts-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: .65rem;
+  align-items: end;
+}
+
+.shorts-field-grid > *,
+.shorts-dialog input,
+.shorts-dialog select,
+.shorts-dialog textarea,
+.shorts-studio input,
+.shorts-studio select,
+.shorts-studio textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.shorts-checkbox {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2.25rem;
+  font-size: .9rem;
+}
+
+.shorts-checkbox input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+  accent-color: #79b6ff;
+}
+
+.shorts-disclosure,
+.shorts-presets {
+  border-top: 1px solid #30363d;
+  padding-top: .6rem;
+  margin-top: .8rem;
+}
+
+.shorts-disclosure > summary,
+.shorts-presets > summary {
+  display: list-item;
+  font-weight: 600;
+  cursor: pointer;
+  width: fit-content;
+  padding: .4rem 0;
+}
+
+.shorts-disclosure[open] > summary,
+.shorts-presets[open] > summary {
+  margin-bottom: .65rem;
+}
+
+.shorts-other-tools > .card {
+  margin-bottom: .75rem;
+}
+
+.shorts-callout {
+  border-left: 3px solid #568fd3;
+  padding: .65rem .75rem;
+  background: #162233;
+  border-radius: .25rem;
+  color: #d1e2f5;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-size: .86rem;
+}
+
+.shorts-review-card video {
+  display: block;
+  width: min(100%, 260px);
+  max-height: 54vh;
+  aspect-ratio: 9 / 16;
+  margin: .75rem auto;
+  background: #0d1117;
+  border-radius: .5rem;
+}
+
+.shorts-review-card .shorts-action-row {
+  justify-content: center;
+}
+
+.shorts-dialog {
+  color: #e6edf3;
+  background: #161b22;
+  border: 1px solid #48566a;
+  border-radius: .8rem;
+  width: min(760px, calc(100% - 1.5rem));
+  max-height: 90vh;
+  padding: 1.1rem;
+  overflow: auto;
+}
+
+.shorts-dialog::backdrop {
+  background: rgba(5, 8, 12, .76);
+}
+
+.shorts-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.shorts-dialog-header h3 {
+  margin: 0;
+}
+
+.shorts-fieldset {
+  border: 1px solid #364153;
+  border-radius: .5rem;
+  padding: .7rem;
+  min-width: 0;
+}
+
+.shorts-fieldset legend {
+  padding: 0 .25rem;
+  font-weight: 600;
+}
+
+.shorts-campaign-row {
+  padding: .65rem;
+  margin-bottom: .55rem;
+  border: 1px solid #30363d;
+  border-radius: .4rem;
+}
+
+.shorts-campaign-row label {
+  display: flex;
+  flex-direction: column;
+  gap: .22rem;
+  font-size: .85rem;
+}
+
+.shorts-campaign-row [data-remove-campaign-row] {
+  margin-top: .6rem;
+}
+
+.shorts-publish-section {
+  display: grid;
+  gap: .65rem;
+  padding: .85rem 0;
+  border-top: 1px solid #364153;
+  overflow-wrap: anywhere;
+}
+
+.shorts-publish-section h4,
+.shorts-publish-section p {
+  margin: 0;
+}
+
+.shorts-publish-description {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: #b3bcc9;
+}
+
+@media (max-width: 760px) {
+  .shorts-studio .workspace-grid,
+  .shorts-studio[data-shorts-step="review"] .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

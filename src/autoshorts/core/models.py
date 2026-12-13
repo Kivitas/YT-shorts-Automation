@@ -13,6 +13,12 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from autoshorts.core.campaigns import CampaignCollaborator, CampaignSnapshot
+
+NativeSoundMode = Literal["off", "recommend", "manual"]
+AudioCleanupMode = Literal["auto", "off"]
+JobUploadMode = Literal["api", "studio", "local"]
+
 
 class JobStatus(StrEnum):
     """Lifecycle state machine for a video clipping job (PLAN.md section 4.3)."""
@@ -349,6 +355,27 @@ class Job(BaseModel):
     )
     layout_mode: str = "split_50_50"
     clips_only: bool | None = None  # True: source video only, no gameplay panel
+    campaign: CampaignSnapshot | None = None
+    campaign_source_id: str | None = None
+    source_label: str | None = None
+    source_start_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    source_end_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    collaborators: list[CampaignCollaborator] = Field(default_factory=list)
+    native_collaboration: bool = False
+    native_sound_mode: NativeSoundMode = "off"
+    native_sound_track: str | None = None
+    native_sound_region: str | None = None
+    audio_cleanup: AudioCleanupMode = "auto"
+    publish_title: str | None = None
+    publish_description: str | None = None
+    publish_hashtags: list[str] | None = None
+    upload_mode: JobUploadMode | None = None
+    auto_upload_requested: bool | None = None
+    immediate_upload_requested: bool = False
+    background_category: str | None = None
+    dopamine_level: str | None = None
+    clips_per_video: int | None = Field(default=None, ge=1, le=5)
+    parent_job_id: str | None = None
     render_method: str | None = Field(
         default=None, description="Per-job render method override (auto/raea/remotion/ffmpeg)"
     )

@@ -74,6 +74,33 @@ def test_render_fails_clearly_when_remotion_is_not_installed(tmp_path: Path):
         render_caption_overlay(tmp_path / "plan.json", tmp_path / "out.webm", project_dir=tmp_path)
 
 
+def test_remotion_reuses_configured_browser_and_preserves_last_good_track(tmp_path, monkeypatch):
+    from autoshorts.media import remotion_overlay as overlay
+
+    binary = overlay._remotion_binary(tmp_path)
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    output = tmp_path / "out.webm"
+    output.write_bytes(b"previous track")
+    monkeypatch.setenv("AUTOSHORTS_REMOTION_BROWSER", "browser-under-test")
+    monkeypatch.setattr(
+        overlay.shutil, "which", lambda name: name if name == "browser-under-test" else None
+    )
+
+    def failed_render(args, **_kwargs):
+        assert "--browser-executable=browser-under-test" in args
+        assert Path(args[3]) != output
+        Path(args[3]).write_bytes(b"partial render")
+        return SimpleNamespace(returncode=1, stderr="render failed", stdout="")
+
+    monkeypatch.setattr(overlay, "run_command_with_cleanup", failed_render)
+    with pytest.raises(RemotionRenderError, match="render failed"):
+        render_caption_overlay(tmp_path / "plan.json", output, project_dir=tmp_path)
+
+    assert output.read_bytes() == b"previous track"
+    assert not list(tmp_path.glob(".remotion-*"))
+
+
 def test_overlay_raises_on_missing_inputs(tmp_path: Path):
     from autoshorts.media.encoder_probe import get_ffmpeg_path
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from autoshorts.core.render_spec import (
     RenderUnavailableError,
 )
 from autoshorts.media import raea_renderer as rr
+from autoshorts.media.downloader import probe_video_stream_info
 
 GOOD_INFO = {
     "width": 1080,
@@ -136,6 +138,24 @@ def test_env_var_and_disabled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     )
     assert rr.RaeaBackend().is_available() is True
     assert rr.RaeaBackend(RaeaConfig(enabled=False)).is_available() is False
+
+
+def test_new_relative_binary_is_found_after_initial_miss(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(rr.shutil, "which", lambda *_a, **_k: None)
+    monkeypatch.setattr(rr.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv(rr.ENV_BINARY, raising=False)
+    backend = rr.RaeaBackend(RaeaConfig(binary="tools/raea"))
+    assert backend.binary() is None
+
+    binary = tmp_path / "tools" / "raea"
+    binary.parent.mkdir()
+    binary.touch()
+
+    # The backend runs from a separate render directory, so its executable must be absolute.
+    assert backend.binary() == binary
 
 
 def test_render_raises_unavailable(
@@ -490,6 +510,37 @@ def test_mezzanine_command_is_raea_safe_and_cached(
     assert src.read_bytes() == b"x"  # original untouched
     cache.prepare(src, start=3.0, duration=5.0)  # different window -> new encode
     assert len(cmds) == 2
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.parametrize(
+    ("source_size", "expected_size"),
+    [("64x192", (32, 96)), ("192x64", (96, 32)), ("64x48", (64, 48))],
+)
+def test_mezzanine_limits_either_long_edge_without_upscaling(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    source_size: str,
+    expected_size: tuple[int, int],
+) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is not installed")
+    monkeypatch.setattr(rr, "get_ffmpeg_path", lambda: ffmpeg)
+    monkeypatch.setattr(rr, "MEZZ_MAX_LONG_EDGE", 96)
+    source = tmp_path / "source.mp4"
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"color=size={source_size}:rate=2",
+         "-frames:v", "2", "-c:v", "libx264", str(source)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )  # fmt: skip
+
+    mezzanine = rr.MezzanineCache(tmp_path / "mezz", 2).prepare(source, audio=False)
+
+    info = probe_video_stream_info(mezzanine)
+    assert (info["width"], info["height"]) == expected_size
 
 
 def test_mezzanine_failure_is_render_failed(

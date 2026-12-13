@@ -10,9 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from autoshorts.core.paths import PROJECT_ROOT
@@ -54,6 +56,24 @@ def _remotion_binary(project_dir: Path) -> Path:
 def is_remotion_ready(project_dir: Path = REMOTION_PROJECT_DIR) -> bool:
     """True when the Remotion CLI is installed in the project."""
     return _remotion_binary(project_dir).is_file()
+
+
+def _browser_executable() -> str | None:
+    """Reuse an installed browser when the render host has one."""
+    requested = os.environ.get("AUTOSHORTS_REMOTION_BROWSER", "").strip()
+    if requested:
+        executable = shutil.which(requested)
+        if executable is None:
+            raise RemotionUnavailableError(
+                f"AUTOSHORTS_REMOTION_BROWSER does not point to an executable: {requested}"
+            )
+        return executable
+    return (
+        shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("google-chrome-stable")
+        or shutil.which("google-chrome")
+    )
 
 
 def build_caption_timeline(
@@ -141,36 +161,42 @@ def render_caption_overlay(
             f"Remotion is not installed in {project_dir}. Run `npm install` in that folder."
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        str(binary),
+    render_args = [
+        str(binary.resolve()),
         "render",
         COMPOSITION_ID,
-        str(output_path),
-        f"--props={props_path}",
+    ]
+    options = [
+        f"--props={props_path.resolve()}",
         "--codec=vp9",
         "--pixel-format=yuva420p",
         "--image-format=png",
         "--overwrite",
         "--log=error",
     ]
+    if browser := _browser_executable():
+        options.append(f"--browser-executable={browser}")
     try:
-        # run_command_with_cleanup kills the whole process tree on timeout; subprocess.run would
-        # only kill remotion.cmd and leave node and headless Chrome running on Windows.
-        proc = run_command_with_cleanup(
-            cmd,
-            timeout=timeout_sec,
-            cwd=str(project_dir),
-        )
+        with TemporaryDirectory(prefix=".remotion-", dir=output_path.parent) as directory:
+            staged = Path(directory).resolve() / output_path.name
+            # The timeout cleans up the entire browser process tree on Windows as well.
+            proc = run_command_with_cleanup(
+                [*render_args, str(staged), *options],
+                timeout=timeout_sec,
+                cwd=str(project_dir),
+            )
+            if proc.returncode != 0 or not staged.is_file() or staged.stat().st_size == 0:
+                tail = (proc.stderr or proc.stdout or "").strip()[-800:]
+                raise RemotionRenderError(
+                    f"Remotion render failed (exit {proc.returncode}): {tail}"
+                )
+            staged.replace(output_path)
     except subprocess.TimeoutExpired as exc:
-        output_path.unlink(missing_ok=True)
         raise RemotionRenderError(f"Remotion render timed out after {timeout_sec:.0f}s") from exc
     except OSError as exc:
-        output_path.unlink(missing_ok=True)
-        raise RemotionUnavailableError(f"Remotion CLI could not be started: {exc}") from exc
-    if proc.returncode != 0 or not output_path.is_file():
-        output_path.unlink(missing_ok=True)
-        tail = (proc.stderr or proc.stdout or "").strip()[-800:]
-        raise RemotionRenderError(f"Remotion render failed (exit {proc.returncode}): {tail}")
+        raise RemotionUnavailableError(
+            f"Remotion could not render to {output_path}: {exc}"
+        ) from exc
     return output_path
 
 

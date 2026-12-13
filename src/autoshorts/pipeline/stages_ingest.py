@@ -29,6 +29,7 @@ from autoshorts.core.models import (
 from autoshorts.decision.window_slicer import slice_transcript_windows
 from autoshorts.media.compositor import extract_16khz_mono_wav
 from autoshorts.media.encoder_probe import get_ffmpeg_path
+from autoshorts.pipeline.clip_windows import source_bounds, validate_clip_window
 from autoshorts.pipeline.common import _resolve_local_source
 
 logger = logging.getLogger("autoshorts.pipeline")
@@ -193,7 +194,7 @@ class IngestMixin:
                 probe = probe_video_stream_info(local_src)
                 dur = float(probe.get("duration") or 45.0)
                 metadata = VideoMetadata(
-                    title=local_src.stem or "Local Video",
+                    title=job.source_label or local_src.stem or "Local Video",
                     channel="Local Source",
                     channel_url="",
                     video_url=str(local_src),
@@ -385,6 +386,12 @@ class IngestMixin:
                 "sponsor_segments": getattr(meta, "sponsor_segments", None) if meta else None,
                 "skip_sponsors": getattr(job, "skip_sponsors", True),
             }
+            if (
+                getattr(job, "source_start_seconds", None) is not None
+                or getattr(job, "source_end_seconds", None) is not None
+            ):
+                start_seconds, end_seconds = source_bounds(job)
+                extra_slicer_kwargs.update(start_seconds=start_seconds, end_seconds=end_seconds)
             try:
                 s_sig = inspect.signature(slicer_fn)
                 has_varkw = any(
@@ -396,7 +403,13 @@ class IngestMixin:
             except Exception:
                 logger.debug("Ignored error", exc_info=True)
 
-            candidates = slicer_fn(**slicer_kwargs)
+            candidates = []
+            for candidate in slicer_fn(**slicer_kwargs):
+                try:
+                    validate_clip_window(job, candidate.start, candidate.end)
+                except ValueError:
+                    continue
+                candidates.append(candidate)
 
             if not candidates:
                 raise AutoShortsError(
@@ -452,7 +465,8 @@ class IngestMixin:
                 job.candidate_windows = scored
 
                 select_kwargs: dict[str, Any] = {
-                    "count": self.config.job_defaults.clips_per_video,
+                    "count": getattr(job, "clips_per_video", None)
+                    or self.config.job_defaults.clips_per_video,
                     "job_id": job.id,
                 }
                 # Only passed when priors are enabled, so the default call is unchanged.

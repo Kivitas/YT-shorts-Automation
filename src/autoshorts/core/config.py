@@ -516,6 +516,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
     openrouter_api_key: SecretStr | None = Field(default=None, alias="OPENROUTER_API_KEY")
     youtube_api_key: SecretStr | None = Field(default=None, alias="YOUTUBE_API_KEY")
+    youtube_shorts_chart_owner: str | None = Field(default=None, alias="YOUTUBE_SHORTS_CHART_OWNER")
     local_gguf_path: str | None = Field(default=None, alias="LOCAL_GGUF_PATH")
     eachlabs_api_key: SecretStr | None = Field(default=None, alias="EACHLABS_API_KEY")
     pexels_api_key: SecretStr | None = Field(default=None, alias="PEXELS_API_KEY")

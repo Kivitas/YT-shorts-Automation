@@ -1,0 +1,422 @@
+{
+  "South Korea": {
+    "joke_text": "Finished regular school at 4 PM. Now attending Hagwon #1, Hagwon #2, and Hagwon #3 until 2 AM.",
+    "setting": "nighttime Gangnam cram school hallway",
+    "character": {
+      "age": 16,
+      "gender": "female",
+      "race": "light",
+      "expression": "tired",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "India": {
+    "joke_text": "Scored 99.2% on the national board exam. Father asks where the remaining 0.8% went.",
+    "setting": "study room stacked with engineering prep books",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "brown",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "USA": {
+    "joke_text": "High school looks like a college campus. 40% of the municipal budget went to the football stadium.",
+    "setting": "sprawling Texas high school football field bleachers",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "ball",
+      "attire": "jersey"
+    }
+  },
+  "Japan": {
+    "joke_text": "Students stay 2 hours after school on hands and knees scrubbing the hallway floors with toothbrushes.",
+    "setting": "immaculate Japanese wooden classroom corridor",
+    "character": {
+      "age": 15,
+      "gender": "male",
+      "race": "light",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Germany": {
+    "joke_text": "At age 10, a standardized exam decides whether you become an astrophysicist or a bricklayer.",
+    "setting": "austere German Gymnasium classroom desk",
+    "character": {
+      "age": 14,
+      "gender": "female",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "France": {
+    "joke_text": "3-course gourmet school lunch with brie and ratatouille. Followed by a 4-hour philosophy essay.",
+    "setting": "Parisian lycée dining hall with white tablecloths",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "light",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "UK": {
+    "joke_text": "School uniform includes a wool blazer and striped tie in 30°C heat. Heating permanently stuck on full blast.",
+    "setting": "Victorian red-brick British school assembly hall",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Finland": {
+    "joke_text": "No homework, 3 hours of school a day, kids play in the forest. Scores #1 in global education rankings.",
+    "setting": "sunlit Finnish forest school playground",
+    "character": {
+      "age": 14,
+      "gender": "female",
+      "race": "pale",
+      "expression": "happy",
+      "prop": "none",
+      "attire": "jacket"
+    }
+  },
+  "Italy": {
+    "joke_text": "High school building was constructed in 1420. Heating broken since the Renaissance. Mom packs a focaccia.",
+    "setting": "ancient stone Italian liceo classroom with vaulted arches",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "light",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "shirt"
+    }
+  },
+  "China": {
+    "joke_text": "Gaokao preparation started in kindergarten. Student drinks energy tonic while solving differential equations.",
+    "setting": "intense high school study hall with motivational red banners",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "light",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Australia": {
+    "joke_text": "School assembly cancelled because an eastern brown snake is sunbathing by the drinking taps.",
+    "setting": "Queensland schoolyard under corrugated iron shed",
+    "character": {
+      "age": 15,
+      "gender": "male",
+      "race": "tan",
+      "expression": "neutral",
+      "prop": "ball",
+      "attire": "shirt"
+    }
+  },
+  "Canada": {
+    "joke_text": "Recess at -25°C. Teachers say 'put on your snow pants, it builds character'.",
+    "setting": "frozen school playground covered in snow drifts",
+    "character": {
+      "age": 14,
+      "gender": "female",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Poland": {
+    "joke_text": "Change from outdoor shoes into indoor slippers (kapcie) or face execution by the school janitor.",
+    "setting": "tiled school locker room entrance with strict guard",
+    "character": {
+      "age": 15,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Mexico": {
+    "joke_text": "Monday morning flag ceremony under 38°C sun. Half the class passes out from patriotic heatstroke.",
+    "setting": "concrete school courtyard under blazing sun",
+    "character": {
+      "age": 15,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "pennant",
+      "attire": "shirt"
+    }
+  },
+  "Ireland": {
+    "joke_text": "Run by nuns until 1998. The ghost of Sister Mary still haunts the chemistry lab.",
+    "setting": "imposing grey stone convent school corridor",
+    "character": {
+      "age": 16,
+      "gender": "female",
+      "race": "pale",
+      "expression": "shocked",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "Sweden": {
+    "joke_text": "Students call the teacher by their first name and negotiate homework deadlines over cinnamon buns.",
+    "setting": "modern airy Swedish school common room",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "pale",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Morning national oath shouted at 120 decibels. Bell rings and everyone drinks cay.",
+    "setting": "school courtyard packed with lined-up students",
+    "character": {
+      "age": 15,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Brazil": {
+    "joke_text": "School ends at noon. Everyone goes straight to the beach with backpacks on.",
+    "setting": "sunny street outside coastal school gate",
+    "character": {
+      "age": 16,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "ball",
+      "attire": "shirt"
+    }
+  },
+  "Spain": {
+    "joke_text": "Lunch break is 2 hours long so students can go home, eat paella, and take a nap.",
+    "setting": "bright Spanish instituto courtyard",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Kids bike 15 km to school against 40 knot headwind while eating chocolate sprinkles on bread.",
+    "setting": "Dutch bike parking lot with 2,000 stacked bikes",
+    "character": {
+      "age": 15,
+      "gender": "female",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Students walk home for lunch and fondue. Private school tuition costs more than an island.",
+    "setting": "pristine Alpine campus grounds",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Egypt": {
+    "joke_text": "Private tutoring center has 800 students in an amphitheater with the teacher on a wireless microphone.",
+    "setting": "packed Egyptian lecture amphitheater",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "Greece": {
+    "joke_text": "School year delayed by 3 weeks because the textbook shipment is stuck in Piraeus port.",
+    "setting": "Mediterranean school patio overlooking olive trees",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "Singapore": {
+    "joke_text": "Parent signed the child up for coding olympiad before ultrasound revealed the gender.",
+    "setting": "high-tech Singapore primary school computer laboratory",
+    "character": {
+      "age": 14,
+      "gender": "female",
+      "race": "light",
+      "expression": "smug",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Portugal": {
+    "joke_text": "History class spends 9 months explaining why Portugal discovered the entire universe first.",
+    "setting": "classic Portuguese classroom with azulejo blue tiles",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "Argentina": {
+    "joke_text": "Class debate about inflation lasts 4 hours. Teacher and students agree currency is an illusion.",
+    "setting": "aged Buenos Aires classroom with open windows",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "tan",
+      "expression": "annoyed",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "South Africa": {
+    "joke_text": "Inter-schools rugby derby has 20,000 spectators screaming louder than the World Cup final.",
+    "setting": "packed high school rugby stadium field",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "dark",
+      "expression": "happy",
+      "prop": "ball",
+      "attire": "jersey"
+    }
+  },
+  "Austria": {
+    "joke_text": "Music teacher can hear if your violin is 0.1 hertz out of tune from across the Danube.",
+    "setting": "grand Viennese music academy practice hall",
+    "character": {
+      "age": 16,
+      "gender": "female",
+      "race": "pale",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "History textbook exists in two contradictory versions depending on whether you take the bus north or south.",
+    "setting": "Brussels high school library study desk",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "Entire school does a spine-tingling Haka before the math test to intimidate the quadratic equations.",
+    "setting": "lush green New Zealand school sports field",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "ball",
+      "attire": "jersey"
+    }
+  },
+  "Philippines": {
+    "joke_text": "School festival dance presentation practiced for 6 months. Choreography puts Broadway to shame.",
+    "setting": "covered basketball court auditorium in Manila",
+    "character": {
+      "age": 15,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pennant",
+      "attire": "gown"
+    }
+  },
+  "Thailand": {
+    "joke_text": "Morning uniform inspection includes checking if hair length violates ministerial code 14.B.",
+    "setting": "tropical schoolyard with morning assembly rows",
+    "character": {
+      "age": 15,
+      "gender": "male",
+      "race": "tan",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Math teacher solves 10 complex calculus problems simultaneously on the blackboard without notes.",
+    "setting": "Hanoi high school classroom with ceiling fans",
+    "character": {
+      "age": 16,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "Romania": {
+    "joke_text": "Olympiad math team wins 8 gold medals. School heating broke down in November.",
+    "setting": "classic Romanian high school chemistry lab",
+    "character": {
+      "age": 17,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "coat"
+    }
+  },
+  "Colombia": {
+    "joke_text": "English teacher spends first 20 minutes explaining why salsa rhythm is essential to grammar.",
+    "setting": "breezy Medellin classroom overlooking green hills",
+    "character": {
+      "age": 16,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  }
+}
