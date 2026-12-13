@@ -1,0 +1,422 @@
+{
+  "Italy": {
+    "joke_text": "Traffic lights are suggestions. Lanes are abstract art. Horn is the primary brake system.",
+    "setting": "chaotic Naples intersection with scooters and Fiats",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "light",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Germany": {
+    "joke_text": "Driving 240 km/h in the left lane on the Autobahn. Flashed by an Audi going 310 km/h.",
+    "setting": "Autobahn asphalt blur with fast lane sign",
+    "character": {
+      "age": 44,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "India": {
+    "joke_text": "Horn means: 'I'm coming', 'Thank you', 'Watch out', and 'Good morning'. Holy cow has right of way.",
+    "setting": "colorful packed intersection with tuk-tuks and cows",
+    "character": {
+      "age": 35,
+      "gender": "male",
+      "race": "brown",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "USA": {
+    "joke_text": "16-lane highway in Texas. Everyone driving an F-250 pickup truck the size of an aircraft carrier.",
+    "setting": "sprawling concrete Houston interchange",
+    "character": {
+      "age": 40,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "UK": {
+    "joke_text": "Entering a 5-exit roundabout. Everyone waves each other through in an endless polite Mexican standoff.",
+    "setting": "rainy British roundabout with manicured grass centre",
+    "character": {
+      "age": 43,
+      "gender": "female",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "France": {
+    "joke_text": "Arc de Triomphe roundabout has no lane markings and 400 cars playing real-time Russian roulette.",
+    "setting": "dizzying Arc de Triomphe cobbled circular junction",
+    "character": {
+      "age": 36,
+      "gender": "male",
+      "race": "light",
+      "expression": "annoyed",
+      "prop": "pastry",
+      "attire": "coat"
+    }
+  },
+  "Egypt": {
+    "joke_text": "Roundabout has 8 lanes with 14 rows of cars, 3 donkey carts, and headlights off to 'save the battery'.",
+    "setting": "hectic Cairo square under evening dusk",
+    "character": {
+      "age": 45,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Greece": {
+    "joke_text": "Motorcycle riding on the sidewalk while carrying a ladder, 2 dogs, and drinking an iced frappe.",
+    "setting": "sunlit Athens boulevard with sidewalk riders",
+    "character": {
+      "age": 34,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "South Korea": {
+    "joke_text": "Navigation app speaks at 400 words per minute warning of speed cameras every 200 meters.",
+    "setting": "modern Seoul expressway with overhead electronic gantries",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Japan": {
+    "joke_text": "Driver bows twice and flashes hazard lights twice as a formal thank you for letting them merge.",
+    "setting": "immaculate Tokyo multilane intersection",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "light",
+      "expression": "happy",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Australia": {
+    "joke_text": "Driving 6 hours through straight red dirt. Hit 0 traffic lights, saw 4 road trains and 18 dead roos.",
+    "setting": "endless red dirt outback Stuart Highway",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "tan",
+      "expression": "neutral",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Canada": {
+    "joke_text": "Hit a pothole so deep it opened a portal to the Earth's mantle. Driver said 'sorry' to the car.",
+    "setting": "pothole-riddled springtime Montreal street",
+    "character": {
+      "age": 31,
+      "gender": "female",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "Poland": {
+    "joke_text": "1998 Passat 1.9 TDI doing 160 km/h in thick fog with broken taillights and a crucifix on the mirror.",
+    "setting": "two-lane Polish country highway through pine forest",
+    "character": {
+      "age": 41,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Brazil": {
+    "joke_text": "Pothole slalom championship. Overtaking on the dirt shoulder while listening to pagode.",
+    "setting": "cracked Brazilian highway with speed bumps",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jersey"
+    }
+  },
+  "Mexico": {
+    "joke_text": "Speed bumps (topes) designed by sadistic civil engineers to launch your suspension into orbit.",
+    "setting": "colorful Mexican town street with mountain-high speed bump",
+    "character": {
+      "age": 37,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Cyclist kicks car door because you hesitated at a bike path crossing for 0.4 seconds.",
+    "setting": "narrow canal street with swarms of bicycles",
+    "character": {
+      "age": 33,
+      "gender": "male",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "Sweden": {
+    "joke_text": "Passed a moose test at 120 km/h. Car detected icy moose on the road and sent an email to Volvo.",
+    "setting": "snowy pine-fringed Swedish highway",
+    "character": {
+      "age": 39,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "phone",
+      "attire": "coat"
+    }
+  },
+  "Ireland": {
+    "joke_text": "Country boreen road is 1.8 meters wide with 2-meter high stone walls. Passing another car requires prayer.",
+    "setting": "winding mossy Irish country lane with stone walls",
+    "character": {
+      "age": 35,
+      "gender": "male",
+      "race": "pale",
+      "expression": "shocked",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Taxi driver gives geopolitical analysis, smokes two cigarettes, and crosses 4 lanes without looking.",
+    "setting": "yellow taxi driving over Bosphorus bridge",
+    "character": {
+      "age": 51,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Went 1 km/h over the speed limit. Fine arrived in mail with high-resolution photo and 300 CHF invoice.",
+    "setting": "clean highway tunnel with automated radar cameras",
+    "character": {
+      "age": 47,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Singapore": {
+    "joke_text": "Certificate of Entitlement (COE) costs $100,000 before you even buy the Toyota Corolla.",
+    "setting": "spotless Singapore expressway with Electronic Road Pricing gantry",
+    "character": {
+      "age": 36,
+      "gender": "male",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Finland": {
+    "joke_text": "Every teenager can drift an old rear-wheel-drive Volvo on an iced gravel lake at 100 km/h.",
+    "setting": "frozen lake rally practice course",
+    "character": {
+      "age": 25,
+      "gender": "male",
+      "race": "pale",
+      "expression": "smug",
+      "prop": "none",
+      "attire": "jacket"
+    }
+  },
+  "Norway": {
+    "joke_text": "Electric cars everywhere. Ferry line to cross the fjord has 40 Teslas quietly charging.",
+    "setting": "electric ferry dock on deep blue fjord",
+    "character": {
+      "age": 38,
+      "gender": "female",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "coat"
+    }
+  },
+  "Portugal": {
+    "joke_text": "Roundabout etiquette: staying in the outside lane is a crime punishable by immediate horn honking.",
+    "setting": "sunny multi-lane roundabout in Lisbon",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "tan",
+      "expression": "annoyed",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "South Africa": {
+    "joke_text": "Taxi minibus takes the sidewalk, the ditch, and the median strip to avoid rush hour traffic.",
+    "setting": "congested Johannesburg highway off-ramp",
+    "character": {
+      "age": 34,
+      "gender": "male",
+      "race": "dark",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "China": {
+    "joke_text": "Automated traffic cameras scan your license plate, your face, and your social credit score in 0.2 seconds.",
+    "setting": "Shanghai elevated multi-tier highway interchange",
+    "character": {
+      "age": 33,
+      "gender": "male",
+      "race": "light",
+      "expression": "neutral",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Argentina": {
+    "joke_text": "Avenida 9 de Julio has 16 lanes. Crossing it before the light turns red requires Olympic sprint training.",
+    "setting": "widest avenue in the world with Obelisco in background",
+    "character": {
+      "age": 39,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Austria": {
+    "joke_text": "Failed to buy the motorway vignette sticker. Austrian police materializes with a 300 euro terminal.",
+    "setting": "Alpine motorway border checkpoint",
+    "character": {
+      "age": 44,
+      "gender": "male",
+      "race": "pale",
+      "expression": "shocked",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "You can tell you crossed the border into Belgium blindfolded because the car begins vibrating vigorously.",
+    "setting": "border road transition from smooth Dutch asphalt to rough Belgian paving",
+    "character": {
+      "age": 38,
+      "gender": "female",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "One-lane wooden bridges on State Highway 1. Who gives way is decided by staring into the other driver's soul.",
+    "setting": "scenic wooden one-lane bridge over turquoise river",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "ball",
+      "attire": "jersey"
+    }
+  },
+  "Philippines": {
+    "joke_text": "EDSA traffic stands still for 4 hours. Street vendors sell phone chargers and quail eggs to your car window.",
+    "setting": "gridlocked Manila flyover highway with vendors",
+    "character": {
+      "age": 30,
+      "gender": "female",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Thailand": {
+    "joke_text": "Motorbike carrying a family of 5, a refrigerator, and a golden retriever effortlessly splits between two buses.",
+    "setting": "busy Bangkok boulevard intersection under elevated train",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Crossing the street as a pedestrian: maintain constant walking speed and let 500 scooters flow around you like water.",
+    "setting": "swirling Hanoi roundabout packed with scooters",
+    "character": {
+      "age": 26,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Romania": {
+    "joke_text": "Horse-drawn cart on the highway being overtaken by a BMW doing 200 km/h with high beams flashing.",
+    "setting": "Romanian national road passing through rural village",
+    "character": {
+      "age": 43,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "Colombia": {
+    "joke_text": "Bus driver negotiates mountain hairpin turns on the edge of a 1,000-meter cliff while drinking hot tinto coffee.",
+    "setting": "misty Andean mountain pass road with sheer drop",
+    "character": {
+      "age": 41,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  }
+}

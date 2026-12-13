@@ -1,0 +1,422 @@
+{
+  "USA": {
+    "joke_text": "Hospital looks like a 5-star hotel. Price is also 5-star. $38 for one aspirin.",
+    "setting": "luxury hospital lobby with billing desk",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "UK": {
+    "joke_text": "Lying on a trolley in the corridor for 14 hours. Still says 'lovely nurses.'",
+    "setting": "busy NHS emergency hospital corridor",
+    "character": {
+      "age": 45,
+      "gender": "male",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "gown"
+    }
+  },
+  "Sweden": {
+    "joke_text": "Free and fair. You're number 112 in the phone queue. Fika while you wait.",
+    "setting": "minimalist Scandinavian clinic waiting room",
+    "character": {
+      "age": 29,
+      "gender": "female",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "India": {
+    "joke_text": "World-class surgery for 10x less than in the US. Americans fly in with a list.",
+    "setting": "state-of-the-art private hospital ward",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "brown",
+      "expression": "smug",
+      "prop": "stethoscope",
+      "attire": "lab_coat"
+    }
+  },
+  "South Korea": {
+    "joke_text": "Came in for a cold. Left with a new jawline. Paid with a coupon.",
+    "setting": "high-tech Gangnam aesthetic medical clinic",
+    "character": {
+      "age": 24,
+      "gender": "female",
+      "race": "light",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Portugal": {
+    "joke_text": "ER wait: 12 hours. Brought a custard tart. Brought three actually.",
+    "setting": "tiled Lisbon emergency waiting lounge",
+    "character": {
+      "age": 52,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "Italy": {
+    "joke_text": "Hospital food is bad, so the whole family brings lasagna. To the ICU.",
+    "setting": "ICU ward room packed with 14 relatives",
+    "character": {
+      "age": 34,
+      "gender": "female",
+      "race": "light",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "shirt"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Doctor prescribes 500mg paracetamol and cycling for a shattered femur.",
+    "setting": "modern Dutch family clinic examination room",
+    "character": {
+      "age": 31,
+      "gender": "male",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "Germany": {
+    "joke_text": "Please sign 42 compliance forms in triplicate before suffering from appendicitis.",
+    "setting": "sterile German administrative admissions desk",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Ireland": {
+    "joke_text": "Record number of patients on trolleys. The craic is still mighty.",
+    "setting": "crowded Dublin emergency corridor",
+    "character": {
+      "age": 36,
+      "gender": "male",
+      "race": "pale",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Canada": {
+    "joke_text": "Free MRI scan approved! Scheduled for November 14, 2029.",
+    "setting": "Canadian community health triage desk",
+    "character": {
+      "age": 30,
+      "gender": "female",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "France": {
+    "joke_text": "Doctors are on strike. Nurses are on strike. Even the ambulance is on strike.",
+    "setting": "picket line outside Parisian university hospital",
+    "character": {
+      "age": 40,
+      "gender": "male",
+      "race": "light",
+      "expression": "annoyed",
+      "prop": "sign",
+      "attire": "coat"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Came for a heart checkup. Left with 4,000 new hair follicles.",
+    "setting": "Istanbul medical tourism clinic suite",
+    "character": {
+      "age": 33,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "bandage",
+      "attire": "shirt"
+    }
+  },
+  "Japan": {
+    "joke_text": "Doctor bows 18 times to apologize that your medicine took 2 extra minutes.",
+    "setting": "spotless Tokyo robotic pharmacy counter",
+    "character": {
+      "age": 44,
+      "gender": "male",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "lab_coat"
+    }
+  },
+  "Australia": {
+    "joke_text": "Nurse casually moves a dinner-plate-sized huntsman spider off your IV drip.",
+    "setting": "sunlit outback hospital ward room",
+    "character": {
+      "age": 28,
+      "gender": "female",
+      "race": "tan",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Hospital bill delivered in a leather velvet briefcase with a complementary Rolex.",
+    "setting": "private Alpine luxury clinic suite overlooking mountains",
+    "character": {
+      "age": 50,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Brazil": {
+    "joke_text": "ER waiting room has samba music playing and the doctor is watching the football match.",
+    "setting": "tropical public hospital waiting room",
+    "character": {
+      "age": 26,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jersey"
+    }
+  },
+  "Mexico": {
+    "joke_text": "Grandma brings home-made chicken soup into the sterile operating room. Doctor agrees it works better.",
+    "setting": "lively regional general hospital corridor",
+    "character": {
+      "age": 60,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "gown"
+    }
+  },
+  "Poland": {
+    "joke_text": "Old babcia claims opening the hospital window will cause a lethal draft (przeciąg).",
+    "setting": "traditional Polish provincial hospital room",
+    "character": {
+      "age": 68,
+      "gender": "female",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Spain": {
+    "joke_text": "Emergency room closes between 2 PM and 5 PM for mandatory siesta. Disease must wait.",
+    "setting": "warm Andalusian hospital admissions area",
+    "character": {
+      "age": 35,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "Greece": {
+    "joke_text": "Patient was discharged 3 days ago but 40 cousins are still in the courtyard drinking frappe.",
+    "setting": "sunny Greek hospital courtyard with marble benches",
+    "character": {
+      "age": 39,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "Singapore": {
+    "joke_text": "Entire hospital is spotless, run by AI robots. Caught chewing gum: 5 years in prison.",
+    "setting": "hyper-clean futuristic Singapore medical hub",
+    "character": {
+      "age": 31,
+      "gender": "female",
+      "race": "light",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Finland": {
+    "joke_text": "Hospital sauna has 6 patients discussing existential dread in complete silence.",
+    "setting": "wooden pine sauna inside Finnish rehabilitation hospital",
+    "character": {
+      "age": 43,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "none",
+      "attire": "shirt"
+    }
+  },
+  "Norway": {
+    "joke_text": "Told doctor he feels depressed in winter. Doctor hands him skis and says 'go outside'.",
+    "setting": "panoramic fjord clinic consultation office",
+    "character": {
+      "age": 35,
+      "gender": "female",
+      "race": "pale",
+      "expression": "annoyed",
+      "prop": "clipboard",
+      "attire": "coat"
+    }
+  },
+  "Egypt": {
+    "joke_text": "Pharmacist diagnoses your broken leg, fixes your phone, and sells you mint tea.",
+    "setting": "busy Cairo street corner pharmacy",
+    "character": {
+      "age": 46,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "China": {
+    "joke_text": "Doctor prescribes IV drip, boiled hot water, and herbal tea for a small paper cut.",
+    "setting": "bustling metropolitan Chinese hospital hall",
+    "character": {
+      "age": 37,
+      "gender": "male",
+      "race": "light",
+      "expression": "neutral",
+      "prop": "tea_cup",
+      "attire": "lab_coat"
+    }
+  },
+  "Argentina": {
+    "joke_text": "Surgeon analyzes your MRI while arguing about Lionel Messi's positioning against Colombia.",
+    "setting": "Buenos Aires university hospital corridor",
+    "character": {
+      "age": 41,
+      "gender": "male",
+      "race": "tan",
+      "expression": "annoyed",
+      "prop": "clipboard",
+      "attire": "jersey"
+    }
+  },
+  "South Africa": {
+    "joke_text": "Loadshedding hits midway through surgery. Team switches seamlessly to phone flashlights and braai banter.",
+    "setting": "operating theater with battery-powered backup lamps",
+    "character": {
+      "age": 33,
+      "gender": "male",
+      "race": "dark",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "lab_coat"
+    }
+  },
+  "Austria": {
+    "joke_text": "Doctor insists your anxiety is an unresolved Freudian Oedipal trauma and prescribes Sachertorte.",
+    "setting": "grand high-ceilinged Viennese consulting room",
+    "character": {
+      "age": 48,
+      "gender": "male",
+      "race": "pale",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "Hospital is divided in half: Flemish side gives bandages, Walloon side demands a referendum first.",
+    "setting": "bilingual Brussels central hospital lobby",
+    "character": {
+      "age": 38,
+      "gender": "female",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "sign",
+      "attire": "jacket"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "Came in with a broken arm from rugby. Doctor is barefoot and offers you an ice lolly.",
+    "setting": "laid-back seaside Kiwi clinic",
+    "character": {
+      "age": 27,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "ball",
+      "attire": "jersey"
+    }
+  },
+  "Philippines": {
+    "joke_text": "All the nurses in the country have moved to Texas or London. Remaining staff is 90% student interns.",
+    "setting": "crowded Manila provincial ward",
+    "character": {
+      "age": 23,
+      "gender": "female",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "clipboard",
+      "attire": "lab_coat"
+    }
+  },
+  "Thailand": {
+    "joke_text": "Medical tourism hospital looks like a 7-star palace with gold chandeliers and an infinity pool.",
+    "setting": "palatial Bangkok private medical center atrium",
+    "character": {
+      "age": 30,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "gown"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Patient's entire village parked their motorbikes outside and brought 12 pots of pho to the ward.",
+    "setting": "bustling Hanoi general hospital courtyard",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "shirt"
+    }
+  },
+  "Romania": {
+    "joke_text": "Gave the doctor chocolate, coffee, and an envelope of cash just to get a fresh thermometer.",
+    "setting": "county hospital reception desk",
+    "character": {
+      "age": 45,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  }
+}

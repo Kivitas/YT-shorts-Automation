@@ -1,0 +1,422 @@
+{
+  "USA": {
+    "joke_text": "Costco size: 400 rolls of toilet paper, a 55-gallon drum of mayonnaise, and a free sample of pizza.",
+    "setting": "massive warehouse wholesale club aisle",
+    "character": {
+      "age": 35,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Germany": {
+    "joke_text": "Cashier scans 180 items per second with sniper speed. If you don't pack your bag in 4 seconds, the queue executes you.",
+    "setting": "high-speed Aldi checkout conveyor belt",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "UK": {
+    "joke_text": "'Unexpected item in bagging area.' Customer apologizes profusely to the self-checkout robot.",
+    "setting": "Tesco self-checkout station with blinking yellow light",
+    "character": {
+      "age": 32,
+      "gender": "female",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "tea_cup",
+      "attire": "coat"
+    }
+  },
+  "France": {
+    "joke_text": "Cheese aisle has 300 varieties with distinct bacterial aromas. Baguette must be inspected with surgical precision.",
+    "setting": "Carrefour gourmet cheese section",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "light",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "coat"
+    }
+  },
+  "Italy": {
+    "joke_text": "Grandma spends 25 minutes gently tapping every cantaloupe to assess acoustic resonance.",
+    "setting": "sunlit supermarket produce aisle",
+    "character": {
+      "age": 68,
+      "gender": "female",
+      "race": "light",
+      "expression": "annoyed",
+      "prop": "pasta_pot",
+      "attire": "gown"
+    }
+  },
+  "Japan": {
+    "joke_text": "Apples individually wrapped in silky foam nets for $15 each. Cashier hands back change with both hands and bows.",
+    "setting": "luxurious Tokyo department store basement food hall",
+    "character": {
+      "age": 34,
+      "gender": "male",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Albert Heijn bonus card scan. Pay using pin only. Zero cash accepted, ever.",
+    "setting": "compact blue Albert Heijn city store exit",
+    "character": {
+      "age": 28,
+      "gender": "female",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "India": {
+    "joke_text": "Kirana store uncle knows your entire family history and gives a free piece of ginger with every purchase.",
+    "setting": "crammed neighborhood kirana grocery shop",
+    "character": {
+      "age": 55,
+      "gender": "male",
+      "race": "brown",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Sweden": {
+    "joke_text": "Systembolaget alcohol store closes at 3 PM on Saturday. Entire town panicking in line like it's the apocalypse.",
+    "setting": "orderly queue outside Swedish state liquor store",
+    "character": {
+      "age": 36,
+      "gender": "male",
+      "race": "pale",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Poland": {
+    "joke_text": "Biedronka pallets blocking every single aisle. Fire hazard, but butter is 40% off with the Moja Biedronka app.",
+    "setting": "packed Biedronka aisle blocked by wooden pallets",
+    "character": {
+      "age": 45,
+      "gender": "female",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "coat"
+    }
+  },
+  "Australia": {
+    "joke_text": "Woolies and Coles price gouging inquiry on the news. Self-checkout camera zooms in on your soul.",
+    "setting": "supermarket self-service checkout area",
+    "character": {
+      "age": 30,
+      "gender": "male",
+      "race": "tan",
+      "expression": "annoyed",
+      "prop": "bill",
+      "attire": "shirt"
+    }
+  },
+  "South Korea": {
+    "joke_text": "Free sample ladies aggressive marketing tactics rival Wall Street traders. Full 4-course meal in aisle 3.",
+    "setting": "bustling E-Mart sample station corridor",
+    "character": {
+      "age": 27,
+      "gender": "female",
+      "race": "light",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Canada": {
+    "joke_text": "Loblaw boycott signs outside. A single bell pepper costs $8.50 plus provincial sales tax.",
+    "setting": "bright Canadian supermarket produce section",
+    "character": {
+      "age": 33,
+      "gender": "male",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "bill",
+      "attire": "coat"
+    }
+  },
+  "Mexico": {
+    "joke_text": "OXXO store has 2 cash registers. Register #2 has never been opened in human history.",
+    "setting": "red-and-yellow OXXO convenience checkout counter",
+    "character": {
+      "age": 31,
+      "gender": "male",
+      "race": "tan",
+      "expression": "tired",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Brazil": {
+    "joke_text": "Supermarket has an on-site churrascaria and a DJ playing sertanejo by the meat counter.",
+    "setting": "festive Brazilian hypermarket meat department",
+    "character": {
+      "age": 32,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "jersey"
+    }
+  },
+  "Spain": {
+    "joke_text": "Mercadona jingle 'Mercadoooona, Mercadona' permanently hard-coded into the collective Spanish consciousness.",
+    "setting": "Mercadona brightly lit supermarket entrance",
+    "character": {
+      "age": 36,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Migros and Coop battle for economic supremacy. A head of lettuce costs the equivalent of a kidney.",
+    "setting": "pristine Swiss grocery produce display",
+    "character": {
+      "age": 42,
+      "gender": "male",
+      "race": "fair",
+      "expression": "smug",
+      "prop": "bill",
+      "attire": "jacket"
+    }
+  },
+  "Ireland": {
+    "joke_text": "Tayto crisps take 60% of shelf space. Centra chicken fillet roll counter has a queue out the door.",
+    "setting": "busy Irish deli counter at lunchtime",
+    "character": {
+      "age": 28,
+      "gender": "male",
+      "race": "pale",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Greece": {
+    "joke_text": "Feta cheese sold in 15 kg tin barrels. Fresh olive oil brought in by an uncle in an unlabelled plastic canister.",
+    "setting": "traditional Greek cheese counter with tin containers",
+    "character": {
+      "age": 52,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "pasta_pot",
+      "attire": "shirt"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Bazaar bargaining for 30 minutes over 500g of tomatoes. Seller and buyer hug and drink tea as brothers.",
+    "setting": "vibrant covered neighborhood bazaar stall",
+    "character": {
+      "age": 48,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Finland": {
+    "joke_text": "Alko store closes early. Customer leaves with a case of Lonkero in sub-zero silence.",
+    "setting": "quiet Finnish shopping mall liquor branch",
+    "character": {
+      "age": 39,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "coat"
+    }
+  },
+  "Norway": {
+    "joke_text": "Everything costs 400 kroner. Sunday shopping is illegal. Norwegians drive across border to Sweden to buy bacon.",
+    "setting": "expensive Oslo grocery store aisle",
+    "character": {
+      "age": 37,
+      "gender": "female",
+      "race": "pale",
+      "expression": "annoyed",
+      "prop": "bill",
+      "attire": "coat"
+    }
+  },
+  "Egypt": {
+    "joke_text": "Grocer sends a basket on a rope down from the 5th floor balcony to retrieve bread and milk.",
+    "setting": "narrow Cairo alley looking up at balconies",
+    "character": {
+      "age": 44,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Singapore": {
+    "joke_text": "Don Don Donki store plays theme song on a 24/7 infinite loop until your brain completely surrenders.",
+    "setting": "loud neon Japanese mega store in Orchard Road",
+    "character": {
+      "age": 26,
+      "gender": "female",
+      "race": "light",
+      "expression": "shocked",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Portugal": {
+    "joke_text": "Dried salted cod (bacalhau) section smells like Neptune's personal locker room. Everyone loves it.",
+    "setting": "Pingo Doce supermarket dried fish counter",
+    "character": {
+      "age": 56,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "China": {
+    "joke_text": "Live seafood section looks like Monterey Bay Aquarium. Fish scooped directly into plastic bucket.",
+    "setting": "bustling wet market style supermarket tank aisle",
+    "character": {
+      "age": 40,
+      "gender": "female",
+      "race": "light",
+      "expression": "smug",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Argentina": {
+    "joke_text": "Prices updated twice a day with a label gun. Customers sprint down aisle to beat the 3 PM price hike.",
+    "setting": "Buenos Aires supermarket aisle with price tags",
+    "character": {
+      "age": 38,
+      "gender": "male",
+      "race": "tan",
+      "expression": "shocked",
+      "prop": "clipboard",
+      "attire": "shirt"
+    }
+  },
+  "South Africa": {
+    "joke_text": "Woolworths food section has biltong in 14 variations. Security guard greets you with warmth.",
+    "setting": "upscale South African grocery deli section",
+    "character": {
+      "age": 33,
+      "gender": "female",
+      "race": "dark",
+      "expression": "happy",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Austria": {
+    "joke_text": "Billa cashier politely asks if you have the jö bonus card before you can even exhale.",
+    "setting": "neat Viennese Billa supermarket counter",
+    "character": {
+      "age": 35,
+      "gender": "female",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "card",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "Beer aisle takes up 3 entire corridors with 800 artisanal abbey ales. Bread aisle has 4 baguettes.",
+    "setting": "Belgian Delhaize supermarket beer alley",
+    "character": {
+      "age": 41,
+      "gender": "male",
+      "race": "fair",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "Pak'nSave yellow theme everywhere. Guy shopping barefoot in board shorts while buying Whittakers chocolate.",
+    "setting": "Pak'nSave warehouse grocery aisle",
+    "character": {
+      "age": 29,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "Philippines": {
+    "joke_text": "Supermarket plays Christmas carols in September. Spam and corned beef locked in glass security cases.",
+    "setting": "SM Supermarket aisle decorated with tinsel",
+    "character": {
+      "age": 28,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Thailand": {
+    "joke_text": "7-Eleven every 40 meters. Toasty sandwich pressed in 60 seconds is the national culinary backbone.",
+    "setting": "air-conditioned Bangkok 7-Eleven checkout counter",
+    "character": {
+      "age": 24,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "shirt"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Sidewalk vegetable vendor sets up shop directly in front of the giant modern supermarket entrance.",
+    "setting": "street pavement outside modern department store",
+    "character": {
+      "age": 47,
+      "gender": "female",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Colombia": {
+    "joke_text": "Exito supermarket has live music, free coffee tastings, and fresh arepas grilled right in front of you.",
+    "setting": "vibrant Colombian supermarket bakery section",
+    "character": {
+      "age": 30,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  }
+}

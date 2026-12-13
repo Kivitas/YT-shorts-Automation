@@ -1,0 +1,422 @@
+{
+  "India": {
+    "joke_text": "Sharma ji's son already has a master's degree at age 14. What are you doing with your life?",
+    "setting": "traditional Indian living room sofa",
+    "character": {
+      "age": 50,
+      "gender": "male",
+      "race": "brown",
+      "expression": "annoyed",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Italy": {
+    "joke_text": "Son is 39 years old, lives at home, and mother still irons his socks and cuts the crust off his bread.",
+    "setting": "sunlit Italian kitchen with simmering tomato sauce",
+    "character": {
+      "age": 62,
+      "gender": "female",
+      "race": "light",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "gown"
+    }
+  },
+  "USA": {
+    "joke_text": "Mom tracks child's location with 4 apps, checks their emotional aura, and hires a sleep coach.",
+    "setting": "open-concept suburban kitchen island",
+    "character": {
+      "age": 42,
+      "gender": "female",
+      "race": "fair",
+      "expression": "shocked",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "South Korea": {
+    "joke_text": "Mother sends child to English immersion kindergarten before they can speak Korean.",
+    "setting": "meticulous Seoul apartment living room",
+    "character": {
+      "age": 44,
+      "gender": "female",
+      "race": "light",
+      "expression": "neutral",
+      "prop": "phone",
+      "attire": "jacket"
+    }
+  },
+  "Germany": {
+    "joke_text": "Child falls from climbing frame. Mother calmly notes: 'Der Schmerz ist ein Lernprozess' (Pain is learning).",
+    "setting": "natural wooden German park playground",
+    "character": {
+      "age": 39,
+      "gender": "female",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "Mexico": {
+    "joke_text": "Mom can hit a moving target around two corners with a flying flip-flop (La Chancla) with sniper precision.",
+    "setting": "Mexican family dining patio",
+    "character": {
+      "age": 54,
+      "gender": "female",
+      "race": "tan",
+      "expression": "annoyed",
+      "prop": "pasta_pot",
+      "attire": "gown"
+    }
+  },
+  "UK": {
+    "joke_text": "Parent's highest form of praise for getting into Oxford: 'Not too bad, I suppose.'",
+    "setting": "cozy British living room with electric fire",
+    "character": {
+      "age": 52,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "France": {
+    "joke_text": "Children eat Roquefort cheese at age 2 without crying. Tantrums in public are socially illegal.",
+    "setting": "chic Paris bistro outdoor terrace",
+    "character": {
+      "age": 41,
+      "gender": "female",
+      "race": "light",
+      "expression": "smug",
+      "prop": "pastry",
+      "attire": "coat"
+    }
+  },
+  "Japan": {
+    "joke_text": "Parent sends 6-year-old on the Tokyo subway alone with a water bottle and a tiny yellow hat.",
+    "setting": "tidy Tokyo residential street entrance",
+    "character": {
+      "age": 40,
+      "gender": "female",
+      "race": "light",
+      "expression": "happy",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Poland": {
+    "joke_text": "Put on a hat or you will catch meningitis immediately! Also eat more potatoes.",
+    "setting": "Polish apartment kitchen table covered with lace",
+    "character": {
+      "age": 65,
+      "gender": "female",
+      "race": "fair",
+      "expression": "annoyed",
+      "prop": "pasta_pot",
+      "attire": "coat"
+    }
+  },
+  "Turkey": {
+    "joke_text": "Mom insists you are starving even though you just ate 4 plates of manti and a tray of baklava.",
+    "setting": "warm Istanbul living room spread with dishes",
+    "character": {
+      "age": 56,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "gown"
+    }
+  },
+  "Brazil": {
+    "joke_text": "Mom introduces 14-year-old to the entire neighborhood as 'my little baby prince'.",
+    "setting": "veranda overlooking vibrant Brazilian street",
+    "character": {
+      "age": 46,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "phone",
+      "attire": "shirt"
+    }
+  },
+  "Ireland": {
+    "joke_text": "Mother keeps the immersion heater turned off like it costs 10,000 euros a second to run.",
+    "setting": "hallway airing cupboard in Dublin house",
+    "character": {
+      "age": 58,
+      "gender": "female",
+      "race": "pale",
+      "expression": "shocked",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Sweden": {
+    "joke_text": "Paternity leave is 480 days. Dads at the cafe pushing strollers and debating oat milk brands.",
+    "setting": "hip Stockholm coffee shop window",
+    "character": {
+      "age": 34,
+      "gender": "male",
+      "race": "pale",
+      "expression": "smug",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "Australia": {
+    "joke_text": "Dad tells kid 'she'll be right mate' after kid gets bitten by three different venomous creatures.",
+    "setting": "suburban Aussie backyard barbecue porch",
+    "character": {
+      "age": 47,
+      "gender": "male",
+      "race": "tan",
+      "expression": "neutral",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Canada": {
+    "joke_text": "Dad builds an NHL-regulation ice rink in the backyard so son can practice at 5 AM in -20°C.",
+    "setting": "floodlit backyard ice rink in Ontario",
+    "character": {
+      "age": 45,
+      "gender": "male",
+      "race": "fair",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "coat"
+    }
+  },
+  "Greece": {
+    "joke_text": "Mom calls 18 times during your 10-minute commute to check if you wore an undershirt.",
+    "setting": "balcony in Athens filled with potted basil",
+    "character": {
+      "age": 60,
+      "gender": "female",
+      "race": "tan",
+      "expression": "annoyed",
+      "prop": "phone",
+      "attire": "gown"
+    }
+  },
+  "China": {
+    "joke_text": "Piano practice for 6 hours daily. Second place in national competition brings dishonor upon the ancestry.",
+    "setting": "living room with grand piano and framed certificates",
+    "character": {
+      "age": 48,
+      "gender": "female",
+      "race": "light",
+      "expression": "annoyed",
+      "prop": "tea_cup",
+      "attire": "jacket"
+    }
+  },
+  "Spain": {
+    "joke_text": "Dinner with parents starts at 10:30 PM. 7-year-old child sipping Fanta at midnight with the family.",
+    "setting": "bustling outdoor plaza restaurant table",
+    "character": {
+      "age": 43,
+      "gender": "male",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  },
+  "Netherlands": {
+    "joke_text": "Parents tell teenagers 'here is a condom and a bicycle, be home by midnight'.",
+    "setting": "bright minimalist canal house hallway",
+    "character": {
+      "age": 49,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "bag",
+      "attire": "shirt"
+    }
+  },
+  "Egypt": {
+    "joke_text": "Mom's response to any illness, injury, or emotional trauma: 'Drink hot lemon and say Bismillah'.",
+    "setting": "warm Cairo family apartment sitting area",
+    "character": {
+      "age": 55,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "tea_cup",
+      "attire": "gown"
+    }
+  },
+  "Portugal": {
+    "joke_text": "Grandmother prepares a feast for 25 people when only you came to visit for 15 minutes.",
+    "setting": "traditional kitchen with heavy ceramic pots",
+    "character": {
+      "age": 70,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pastry",
+      "attire": "gown"
+    }
+  },
+  "Switzerland": {
+    "joke_text": "Kids must be completely silent indoors after 8 PM according to building code 402.B.",
+    "setting": "spotless Alpine apartment building lobby",
+    "character": {
+      "age": 46,
+      "gender": "male",
+      "race": "fair",
+      "expression": "neutral",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Finland": {
+    "joke_text": "Parent and child sit together in a sauna for 4 hours without uttering a single spoken word.",
+    "setting": "lakeside wooden sauna bench",
+    "character": {
+      "age": 51,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "none",
+      "attire": "shirt"
+    }
+  },
+  "Singapore": {
+    "joke_text": "Mom compares child's PSLE test score to every relative within a 5-generation family tree.",
+    "setting": "air-conditioned HDB flat dining table",
+    "character": {
+      "age": 47,
+      "gender": "female",
+      "race": "light",
+      "expression": "smug",
+      "prop": "clipboard",
+      "attire": "jacket"
+    }
+  },
+  "Argentina": {
+    "joke_text": "Father explains world economic collapse over Sunday mate while analyzing why his son doesn't pass the ball.",
+    "setting": "asado grill patio in Buenos Aires",
+    "character": {
+      "age": 53,
+      "gender": "male",
+      "race": "tan",
+      "expression": "annoyed",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "South Africa": {
+    "joke_text": "Dad teaches 10-year-old how to start a braai fire in 40 km/h wind before teaching them how to read.",
+    "setting": "sun-drenched suburban lawn by the braai",
+    "character": {
+      "age": 48,
+      "gender": "male",
+      "race": "dark",
+      "expression": "smug",
+      "prop": "tea_cup",
+      "attire": "shirt"
+    }
+  },
+  "Austria": {
+    "joke_text": "Father insists that proper table manners and shoe polishing prevent spiritual collapse.",
+    "setting": "ornate Viennese dining room with polished parquet",
+    "character": {
+      "age": 56,
+      "gender": "male",
+      "race": "pale",
+      "expression": "neutral",
+      "prop": "pastry",
+      "attire": "jacket"
+    }
+  },
+  "Belgium": {
+    "joke_text": "Parents compromise by sending one kid to Flemish school, one to French school, and arguing at dinner.",
+    "setting": "bilingual townhouse dining room",
+    "character": {
+      "age": 45,
+      "gender": "female",
+      "race": "fair",
+      "expression": "tired",
+      "prop": "coffee_cup",
+      "attire": "jacket"
+    }
+  },
+  "New Zealand": {
+    "joke_text": "Mum sees kid bleeding from rugby tackle: 'Rub some dirt in it, you're fine!'",
+    "setting": "grass rugby sideline in rainy Auckland",
+    "character": {
+      "age": 44,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "ball",
+      "attire": "jersey"
+    }
+  },
+  "Philippines": {
+    "joke_text": "Mom points at everything with her lips and threatens to call the 'multo' ghost if you don't sleep.",
+    "setting": "Manila living room with karaoke machine",
+    "character": {
+      "age": 52,
+      "gender": "female",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "phone",
+      "attire": "gown"
+    }
+  },
+  "Thailand": {
+    "joke_text": "Mom says 'Have you eaten rice yet?' as the universal substitute for 'I love you'.",
+    "setting": "warm Bangkok kitchen filled with lemongrass scents",
+    "character": {
+      "age": 50,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "shirt"
+    }
+  },
+  "Vietnam": {
+    "joke_text": "Dad tests kid on times tables while navigating through a 6-lane scooter roundabout.",
+    "setting": "scooter seat in bustling Hanoi street",
+    "character": {
+      "age": 46,
+      "gender": "male",
+      "race": "tan",
+      "expression": "smug",
+      "prop": "bag",
+      "attire": "jacket"
+    }
+  },
+  "Romania": {
+    "joke_text": "Grandmother will not let you leave until you eat soup, cabbage rolls, and half a pig.",
+    "setting": "rustic Transylvanian kitchen table",
+    "character": {
+      "age": 67,
+      "gender": "female",
+      "race": "fair",
+      "expression": "happy",
+      "prop": "pasta_pot",
+      "attire": "gown"
+    }
+  },
+  "Colombia": {
+    "joke_text": "Mom plays salsa music at 7 AM on Saturday as the official notification that cleaning has commenced.",
+    "setting": "colorful sunny courtyard with mop and bucket",
+    "character": {
+      "age": 48,
+      "gender": "female",
+      "race": "tan",
+      "expression": "happy",
+      "prop": "coffee_cup",
+      "attire": "shirt"
+    }
+  }
+}
