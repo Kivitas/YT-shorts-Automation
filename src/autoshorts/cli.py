@@ -80,6 +80,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
 
+    from autoshorts.media.animation_skills import register_animation_parser
+
+    register_animation_parser(subparsers)
+
     # 1. run command
     run_parser = subparsers.add_parser(
         "run", help="Process one or more video links through the pipeline"
@@ -1081,6 +1085,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _dispatch(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     """Load configuration and run the selected subcommand."""
+    if args.command == "animate":
+        from autoshorts.media.animation_skills import run_animation_command
+
+        return run_animation_command(args)
+
     config = load_config(args.config)
     state_manager = StateManager()
 

@@ -22,6 +22,9 @@ from autoshorts.core.exceptions import (
     TranscriptNotFoundError,
 )
 from autoshorts.core.models import (
+    ClipCandidate,
+    ClipSelection,
+    EditDecisionList,
     Job,
     JobStatus,
     VideoMetadata,
@@ -193,6 +196,8 @@ class IngestMixin:
 
                 probe = probe_video_stream_info(local_src)
                 dur = float(probe.get("duration") or 45.0)
+                if probe.get("has_video") is True and probe.get("has_audio") is False:
+                    job.record_diagnostic("source_media", silent=True)
                 metadata = VideoMetadata(
                     title=job.source_label or local_src.stem or "Local Video",
                     channel="Local Source",
@@ -225,6 +230,29 @@ class IngestMixin:
                 stage_id, status="FAILED", artifacts={"error": str(e)}
             )
             raise MetadataFetchError(f"Failed to fetch metadata for {job.source_url}: {e}") from e
+
+    def _select_silent_local_clip(self: Any, job: Job) -> None:
+        """Prepare a silent animation or other local video without a speech model."""
+        start, source_end = source_bounds(job)
+        if source_end is None or source_end <= start:
+            raise AutoShortsError("The local video's approved range is empty.")
+        end = min(source_end, start + self.config.job_defaults.max_duration_seconds)
+        candidate = ClipCandidate(start=start, end=end, text="")
+        title = job.video_metadata.title if job.video_metadata else "Local Video"
+        job.candidate_windows = [candidate]
+        job.selected_clips = [
+            ClipSelection(
+                candidate=candidate,
+                clip_index=0,
+                target_duration=max(1.0, candidate.duration),
+                title=title,
+                background_style="none",
+            )
+        ]
+        job.edl = EditDecisionList(hook_out_sec=candidate.duration, recommended_title=title[:60])
+        for status in (JobStatus.TRANSCRIBED, JobStatus.WINDOWS_SLICED, JobStatus.SEMIF_EVALUATED):
+            job.transition_to(status)
+        self.state_manager.save_job(job)
 
     def _run_transcript_stage(self: Any, job: Job) -> None:
         import autoshorts.pipeline as pipeline_mod

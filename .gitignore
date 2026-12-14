@@ -66,6 +66,7 @@ assets/sfx/*
 *.mkv
 *.webm
 *.wav
+!third_party/claude-animation-skills/skills/stick-figure/engine/template/audio/vo_kokoro.wav
 *.mp3
 *.aac
 *.flac

@@ -426,6 +426,8 @@ class MediaMixin:
         use_cached_words: bool = False,
     ) -> tuple[list[dict[str, Any]], str]:
         """Resolve word-level timestamps for a clip: cache -> Whisper align -> transcript -> weighted spread."""
+        if getattr(job, "diagnostics", {}).get("source_media", {}).get("silent") is True:
+            return [], "silent_source"
         import autoshorts.pipeline as pipeline_mod
 
         sel = job.selected_clips[0]
@@ -818,6 +820,8 @@ class MediaMixin:
             )
 
             channel_credit = job.video_metadata.channel if job.video_metadata else None
+            if timing_source == "silent_source":
+                channel_credit = None
             hook = sel.hook_text or (job.edl.recommended_hook if job.edl else "") or None
             hook_in = job.edl.hook_in_sec if (job.edl and job.edl.hook_in_sec > 0) else 0.0
             hook_out = sel.candidate.duration

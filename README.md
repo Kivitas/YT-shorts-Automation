@@ -78,6 +78,8 @@ Remotion can use Chromium or Chrome already on your `PATH`. Set the `AUTOSHORTS_
 
 Remotion caption presets control phrase breaks, legibility, and word animation. Raea and FFmpeg ease foreground punch-ins around the edit, while subtitle timing counts overlapping jump cuts only once.
 
+For standalone animated footage, the bundled Claude Animation Skills add 16 project slash commands, including `/graph`, `/vox`, and `/stick-figure`. The AutoShorts `animate` command also renders prepared specs and explainer projects. [Animation skills and examples](docs/animation-skills.md)
+
 - **Glassmorphic & Claymorphic Interface**: Sleek dark-mode aesthetic featuring frosted translucent glass surfaces (`backdrop-filter: blur`), subtle borders, tactile claymorphic elevation, and pastel accent glows.
 - **Smart Candidate Inspector**: Interactive candidate review modal displaying sliced windows, YouTube *"Most Replayed"* Heatmap retention curves (`0.0–1.0`), SponsorBlock ad/intro indicators, chapter markers, and hook curiosity scores.
 - **Dead-Air Silence Auto-Trimmer (`detect_dead_air_cuts`)**: One-click `✂️ Auto-Remove Silence` tool that scans transcript word gaps, converting pauses > 0.45s into seamless `JumpCut` edits and injecting dynamic `ZoomPunch` camera moves on high-emphasis moments.

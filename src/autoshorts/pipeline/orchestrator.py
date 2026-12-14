@@ -368,7 +368,13 @@ class ShortsPipeline(IngestMixin, MediaMixin, UploadMixin, RerenderMixin):
                 # Stage 2: Transcript Fetch (with Whisper Fallback)
                 if job.status == JobStatus.METADATA_FETCHED:
                     stage = "transcript"
-                    self._run_transcript_stage(job)
+                    if (
+                        job.is_local_source
+                        and job.diagnostics.get("source_media", {}).get("silent") is True
+                    ):
+                        self._select_silent_local_clip(job)
+                    else:
+                        self._run_transcript_stage(job)
 
                 # Stage 3: Window Slicing
                 if job.status == JobStatus.TRANSCRIBED:
