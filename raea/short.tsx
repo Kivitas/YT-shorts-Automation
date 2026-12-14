@@ -35,9 +35,11 @@ type Panel = {
   radius: number;
   border: string | null;
   audio: boolean;
+  zoomPunches?: ZoomPunch[];
 };
 type MediaInfo = { path: string; static: string; width: number; height: number; hasAudio: boolean; durationSec: number };
-type Segment = { start: number; end: number; outStart: number };
+type Segment = { startFrame: number; outStartFrame: number; frames: number };
+type ZoomPunch = { start: number; end: number; scale: number };
 type CaptionWord = { text: string; start: number; end: number };
 type Captions = {
   words: CaptionWord[];
@@ -50,6 +52,7 @@ type Captions = {
   glow: string | null;
   pill: string | null;
   bottomPercent: number;
+  topPercent?: number | null;
 };
 type Chyron = {
   badge: string;
@@ -94,7 +97,7 @@ const DEFAULT_PROPS: ShortProps = {
   layout: "split_50_50",
   mediaMode: "static",
   media: {},
-  segments: [{ start: 0, end: 6, outStart: 0 }],
+  segments: [{ startFrame: 0, outStartFrame: 0, frames: 180 }],
   panels: [
     { media: "source", box: { x: 0, y: 0, w: 1080, h: 960 }, video: { left: 0, top: 0, width: 1080, height: 960 }, blur: 0, dim: 0, mirror: false, radius: 0, border: null, audio: true },
     { media: "background", box: { x: 0, y: 960, w: 1080, h: 960 }, video: { left: 0, top: 0, width: 1080, height: 960 }, blur: 0, dim: 0, mirror: false, radius: 0, border: null, audio: false },
@@ -146,17 +149,33 @@ const outline = (w: number, color = "#000"): string => {
 
 // ---- video panels ---------------------------------------------------------------------
 
+const punchScale = (punches: ZoomPunch[], time: number): number => {
+  let scale = 1;
+  for (const punch of punches) {
+    if (time <= punch.start || time >= punch.end) continue;
+    const ramp = Math.min(0.15, (punch.end - punch.start) / 2);
+    const p = clamp01(Math.min(time - punch.start, punch.end - time) / ramp);
+    const smooth = (1 - Math.cos(Math.PI * p)) / 2;
+    scale = Math.max(scale, 1 + (punch.scale - 1) * smooth);
+  }
+  return scale;
+};
+
 const PanelVideo = ({ panel }: { panel: Panel }) => {
   const { fps } = useVideoConfig();
+  const frame = useCurrentFrame();
   const url = src(panel.media);
   if (!url) return null;
   const v = panel.video;
+  const zoom = panel.zoomPunches ? punchScale(panel.zoomPunches, frame / fps) : 1;
+  const cx = panel.box.w / 2;
+  const cy = panel.box.h / 2;
   const style = {
     position: "absolute" as const,
-    left: v.left,
-    top: v.top,
-    width: v.width,
-    height: v.height,
+    left: cx + (v.left - cx) * zoom,
+    top: cy + (v.top - cy) * zoom,
+    width: v.width * zoom,
+    height: v.height * zoom,
     objectFit: "fill" as const,
     transform: panel.mirror ? "scaleX(-1)" : undefined,
     filter: panel.blur > 0 ? `blur(${panel.blur}px)` : undefined,
@@ -170,9 +189,9 @@ const PanelVideo = ({ panel }: { panel: Panel }) => {
   }
   return (
     <>
-      {P.segments.map((s, i) => (
-        <Sequence key={i} from={Math.round(s.outStart * fps)} durationInFrames={Math.max(1, Math.round((s.end - s.start) * fps))}>
-          <Video src={url} startFrom={Math.round(s.start * fps)} muted={!panel.audio} style={style} />
+      {P.segments.map((s) => (
+        <Sequence key={s.outStartFrame} from={s.outStartFrame} durationInFrames={s.frames}>
+          <Video src={url} startFrom={s.startFrame} muted={!panel.audio} style={style} />
         </Sequence>
       ))}
     </>
@@ -223,7 +242,8 @@ const CaptionLayer = ({ c }: { c: Captions }) => {
         position: "absolute",
         left: 60,
         right: 60,
-        bottom: `${c.bottomPercent}%`,
+        top: c.topPercent == null ? undefined : `${c.topPercent}%`,
+        bottom: c.topPercent == null ? `${c.bottomPercent}%` : undefined,
         display: "flex",
         flexDirection: "row",
         justifyContent: "center",

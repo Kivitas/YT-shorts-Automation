@@ -33,7 +33,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from autoshorts.core.config import RaeaConfig
+from autoshorts.core.models import ZoomPunchIn
 from autoshorts.core.render_spec import (
     CAM_GAMEPLAY_LAYOUT,
     CamLayoutSpec,
@@ -44,6 +47,7 @@ from autoshorts.core.render_spec import (
     RenderResult,
     RenderUnavailableError,
 )
+from autoshorts.media.dopamine_effects import get_dopamine_preset
 from autoshorts.media.downloader import probe_video_stream_info, run_command_with_cleanup
 from autoshorts.media.encoder_probe import get_ffmpeg_path
 
@@ -366,18 +370,59 @@ def _keep_segments(
     return segments or [{"start": start, "end": end, "outStart": 0.0}]
 
 
-def _segments_for_media(segments: list[dict[str, float]], offset: float) -> list[dict[str, float]]:
-    """Shift source-time segments by ``-offset`` (media trimmed to start at ``offset``)."""
-    if not offset:
-        return segments
-    return [
-        {
-            "start": round(s["start"] - offset, 4),
-            "end": round(s["end"] - offset, 4),
-            "outStart": s["outStart"],
-        }
-        for s in segments
-    ]
+def _segments_for_media(
+    segments: list[dict[str, float]], offset: float, fps: int, total_frames: int
+) -> list[dict[str, float | int]]:
+    """Map source and output timestamps to one continuous sequence of whole frames."""
+    boundaries = [round(segment["outStart"] * fps) for segment in segments]
+    boundaries.append(total_frames)
+    result = []
+    for i, segment in enumerate(segments):
+        frames = boundaries[i + 1] - boundaries[i]
+        if frames <= 0:
+            continue
+        result.append(
+            {
+                "start": round(segment["start"] - offset, 4),
+                "end": round(segment["end"] - offset, 4),
+                "outStart": segment["outStart"],
+                "startFrame": round((segment["start"] - offset) * fps),
+                "outStartFrame": boundaries[i],
+                "frames": frames,
+            }
+        )
+    return result
+
+
+def _zoom_punch_props(
+    request: RenderRequest, segments: list[dict[str, float]], window_start: float
+) -> list[dict[str, float]]:
+    """Keep punch-ins aligned with the visible part of the edit after removing cuts."""
+    compose = request.extras.get("compose_kwargs") or {}
+    level = str(compose.get("dopamine_level") or request.extras.get("dopamine_level") or "medium")
+    if not get_dopamine_preset(level).enable_zoom_punch_ins:
+        return []
+    result = []
+    for item in (request.edl or {}).get("zoom_punch_ins") or []:
+        try:
+            punch = ZoomPunchIn.model_validate(item)
+        except ValidationError:
+            continue
+        start = max(punch.timestamp, window_start)
+        end = punch.timestamp + punch.duration
+        visible = []
+        for segment in segments:
+            a, b = max(segment["start"], start), min(segment["end"], end)
+            if a >= b:
+                continue
+            # A punch whose emphasis word was removed should not reappear after the cut.
+            if not visible and a > start:
+                break
+            offset = segment["outStart"] - segment["start"]
+            visible.append((a + offset, b + offset))
+        if visible:
+            result.append({"start": visible[0][0], "end": visible[-1][1], "scale": punch.scale})
+    return result
 
 
 def _load_caption_plan(path: Path | None) -> dict[str, Any]:
@@ -421,10 +466,13 @@ def _caption_props(request: RenderRequest, plan: dict[str, Any]) -> dict[str, An
     preset.setdefault("primaryColor", "#FFFFFF")
     preset.setdefault("glow", None)
     preset.setdefault("pill", None)
+    if plan.get("textTransform") is not None:
+        preset["uppercase"] = False  # The shared plan already transformed the words.
     return {
         "words": words,
         "preset": preset_name or DEFAULT_CAPTION_PRESET,
         "bottomPercent": float(plan.get("bottomPercent", 38)),
+        "topPercent": float(plan["topPercent"]) if plan.get("topPercent") is not None else None,
         **preset,
     }
 
@@ -535,8 +583,12 @@ def build_props(
     segments = _keep_segments(request.edl, start, source_window)
     duration = sum(segment["end"] - segment["start"] for segment in segments)
     fps = max(int(request.fps), 1)
+    total_frames = max(1, round(duration * fps))
 
     panels, seam_y = build_panels(request, media_dims)
+    zoom_punches = _zoom_punch_props(request, segments, start)
+    if zoom_punches:
+        panels[1 if mode == "full_blur_bg" else 0]["zoomPunches"] = zoom_punches
     hook_text = request.extras.get("hook_text") or request.branding.get("hook_text")
     watermark = request.branding.get("watermark_text")
 
@@ -560,11 +612,11 @@ def build_props(
         "durationSec": round(duration, 3),
         "sourceStartSec": start,
         "sourceWindowSec": source_window,
-        "durationInFrames": max(1, round(duration * fps)),
+        "durationInFrames": total_frames,
         "layout": mode,
         "mediaMode": media_mode,
         "media": media,
-        "segments": _segments_for_media(segments, start if trim_window else 0.0),
+        "segments": _segments_for_media(segments, start if trim_window else 0.0, fps, total_frames),
         "panels": panels,
         "seamY": seam_y,
         "captions": _caption_props(request, plan),

@@ -762,9 +762,11 @@ def _edl_on_trimmed_timeline(
 
     punches = []
     for p in edl.zoom_punch_ins:
-        if p.timestamp + p.duration <= hook_in:
+        end = p.timestamp + p.duration - hook_in
+        if end <= 0.0:
             continue
-        punches.append(p.model_copy(update={"timestamp": max(0.0, p.timestamp - hook_in)}))
+        start = max(0.0, p.timestamp - hook_in)
+        punches.append(p.model_copy(update={"timestamp": start, "duration": end - start}))
     return edl.model_copy(
         update={
             "jump_cuts": shift_jump_cuts_for_hook(edl.jump_cuts, hook_in),

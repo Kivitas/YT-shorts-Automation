@@ -153,6 +153,7 @@ def build_cam_gameplay_stages(
             target_w=width,
             target_h=top_h,
             crop_focus=crop_focus,
+            fps=fps,
         )
         stages.append(zoom_stage)
     else:

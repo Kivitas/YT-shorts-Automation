@@ -903,6 +903,9 @@ class MediaMixin:
                     duration_sec=timeline_dur or float(sel.candidate.duration or 1.0),
                     style_preset=style_preset,
                     font_size=getattr(getattr(self.config, "subtitles", None), "font_size", 46),
+                    subtitle_position=subtitle_position,
+                    text_transform=text_transform,
+                    enable_emojis=enable_emojis,
                     **(
                         {"top_percent": caption_top_percent(cam_top_ratio)}
                         if cam_top_ratio is not None

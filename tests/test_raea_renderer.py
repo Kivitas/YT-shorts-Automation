@@ -409,12 +409,76 @@ def test_props_errors_and_segments(request_: RenderRequest) -> None:
     request_.edl = {"jump_cuts": [{"cut_start": 2.0, "cut_end": 3.0}]}
     props = rr.build_props(request_, probe=fake_probe)
     assert props["segments"] == [
-        {"start": 0.0, "end": 2.0, "outStart": 0.0},
-        {"start": 3.0, "end": 10.0, "outStart": 2.0},
+        {
+            "start": 0.0,
+            "end": 2.0,
+            "outStart": 0.0,
+            "startFrame": 0,
+            "outStartFrame": 0,
+            "frames": 60,
+        },
+        {
+            "start": 3.0,
+            "end": 10.0,
+            "outStart": 2.0,
+            "startFrame": 90,
+            "outStartFrame": 60,
+            "frames": 210,
+        },
     ]
     request_.source_video = Path("nope.mp4")
     with pytest.raises(RenderFailedError, match="missing"):
         rr.build_props(request_, probe=fake_probe)
+
+
+def test_fractional_cut_boundaries_are_contiguous(request_: RenderRequest) -> None:
+    request_.extras["duration_sec"] = 0.15
+    request_.edl = {"jump_cuts": [{"cut_start": 0.05, "cut_end": 0.1}]}
+    props = rr.build_props(request_, probe=fake_probe)
+    assert props["durationInFrames"] == 3
+    assert [
+        (segment["startFrame"], segment["outStartFrame"], segment["frames"])
+        for segment in props["segments"]
+    ] == [(0, 0, 2), (3, 2, 1)]
+
+
+def test_raea_punches_follow_trim_and_cut_and_affect_only_foreground(
+    request_: RenderRequest,
+) -> None:
+    request_.layout_mode = "full_blur_bg"
+    request_.extras.update({"start_sec": 4.0, "duration_sec": 6.0})
+    request_.extras["compose_kwargs"] = {"dopamine_level": "high"}
+    request_.edl = {
+        "jump_cuts": [{"cut_start": 5.0, "cut_end": 6.0}],
+        "zoom_punch_ins": [
+            {"timestamp": 3.8, "duration": 0.6, "scale": 1.1},
+            {"timestamp": 4.7, "duration": 1.6, "scale": 1.2},
+            {"timestamp": 5.3, "duration": 1.4, "scale": 1.25},
+        ],
+    }
+    background, foreground = rr.build_props(request_, probe=fake_probe)["panels"]
+    assert "zoomPunches" not in background
+    assert foreground["zoomPunches"] == [
+        pytest.approx({"start": 0.0, "end": 0.4, "scale": 1.1}),
+        pytest.approx({"start": 0.7, "end": 1.3, "scale": 1.2}),
+    ]
+
+    request_.extras["compose_kwargs"]["dopamine_level"] = "low"
+    assert all(
+        "zoomPunches" not in panel for panel in rr.build_props(request_, probe=fake_probe)["panels"]
+    )
+
+
+def test_raea_caption_plan_explicit_position_and_preformatted_case(request_: RenderRequest) -> None:
+    plan_path = request_.caption_track
+    assert plan_path is not None
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan_path.write_text(
+        json.dumps({**plan, "topPercent": 29, "textTransform": "lowercase"}), encoding="utf-8"
+    )
+    captions = rr.build_props(request_, probe=fake_probe)["captions"]
+    assert captions["topPercent"] == 29
+    assert captions["uppercase"] is False
 
 
 def test_props_without_optional_parts(request_: RenderRequest) -> None:
@@ -481,8 +545,22 @@ def test_segments_relative_to_trimmed_media(request_: RenderRequest) -> None:
     request_.edl = {"jump_cuts": [{"cut_start": 6.0, "cut_end": 7.0}]}
     props = rr.build_props(request_, probe=fake_probe, trim_window=True)
     assert props["segments"] == [
-        {"start": 0.0, "end": 2.0, "outStart": 0.0},
-        {"start": 3.0, "end": 6.0, "outStart": 2.0},
+        {
+            "start": 0.0,
+            "end": 2.0,
+            "outStart": 0.0,
+            "startFrame": 0,
+            "outStartFrame": 0,
+            "frames": 60,
+        },
+        {
+            "start": 3.0,
+            "end": 6.0,
+            "outStart": 2.0,
+            "startFrame": 90,
+            "outStartFrame": 60,
+            "frames": 90,
+        },
     ]
 
 

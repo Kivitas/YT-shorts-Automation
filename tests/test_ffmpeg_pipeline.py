@@ -293,6 +293,56 @@ def test_compose_renders_with_apostrophe_in_subtitle_path(tmp_path: Path) -> Non
 
 
 @requires_ffmpeg
+def test_zoom_punch_changes_picture_without_changing_frame_count() -> None:
+    from autoshorts.media.dopamine_effects import build_zoom_punch_filter
+
+    width, height, fps = 128, 192, 24
+    effect, label = build_zoom_punch_filter(
+        [ZoomPunchIn(timestamp=0.5, scale=1.25, duration=0.7)],
+        input_label="source",
+        target_w=width,
+        target_h=height,
+        fps=fps,
+    )
+    proc = subprocess.run(
+        [
+            FFMPEG,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=black:s={width}x{height}:r={fps}:d=2,drawbox=x=34:y=50:w=60:h=80:color=white:t=fill",
+            "-filter_complex_threads",
+            "1",
+            "-filter_complex",
+            f"[0:v]null[source];{effect}",
+            "-map",
+            f"[{label}]",
+            "-pix_fmt",
+            "gray",
+            "-threads:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    frame_bytes = width * height
+    assert len(proc.stdout) == 2 * fps * frame_bytes
+
+    def white_pixels(frame: int) -> int:
+        return sum(
+            value > 200 for value in proc.stdout[frame * frame_bytes : (frame + 1) * frame_bytes]
+        )
+
+    assert white_pixels(20) > 1.3 * white_pixels(2)
+    assert white_pixels(40) == white_pixels(2)
+
+
+@requires_ffmpeg
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_compose_layouts_render_exact_9x16_with_edits(tmp_path: Path, layout: str) -> None:
     clip = _make_clip(tmp_path / "src.mp4", seconds=2.0, audio=True)

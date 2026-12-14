@@ -48,6 +48,17 @@ def test_timeline_drops_words_inside_a_jump_cut():
     assert [w.word for w in timed] == ["KEEP"]
 
 
+def test_timeline_clamps_a_cut_that_crosses_the_hook_end():
+    timed, duration = build_caption_timeline(
+        [TimedWord("KEEP", 10.1, 10.5), TimedWord("CUT", 13.1, 13.5)],
+        hook_in_sec=10.0,
+        jump_cuts=[_cut(13.0, 16.0)],
+        total_duration_sec=4.0,
+    )
+    assert duration == pytest.approx(3.0)
+    assert [(word.word, word.start, word.end) for word in timed] == [("KEEP", 0.1, 0.5)]
+
+
 def test_plan_file_has_props_the_composition_expects(tmp_path: Path):
     words = [TimedWord("HI", 0.0, 0.5), TimedWord("THERE", 0.6, 1.0)]
     plan = write_caption_plan(
@@ -66,6 +77,33 @@ def test_plan_file_has_props_the_composition_expects(tmp_path: Path):
 def test_non_rapid_presets_show_three_words_per_page(tmp_path: Path):
     plan = write_caption_plan(tmp_path / "p.json", [], duration_sec=5.0, style_preset="neon")
     assert json.loads(plan.read_text(encoding="utf-8"))["wordsPerPage"] == 3
+
+
+def test_plan_honors_editor_caption_style_position_and_text(tmp_path: Path):
+    words = [
+        TimedWord("last WORD", 0.8, 2.0),
+        TimedWord("opening 🚀", -0.1, 0.6),
+        TimedWord("[Music]", 0.6, 0.8),
+        TimedWord("too late", 1.0, 1.2),
+    ]
+    plan = write_caption_plan(
+        tmp_path / "plan.json",
+        words,
+        duration_sec=1.0,
+        style_preset="cinematic",
+        subtitle_position="bottom_safe",
+        text_transform="title",
+        enable_emojis=False,
+    )
+    data = json.loads(plan.read_text(encoding="utf-8"))
+    assert data["stylePreset"] == "cinematic"
+    assert data["activeColor"] == "#D4AF37"
+    assert data["topPercent"] == data["bottomPercent"] == pytest.approx(74.125)
+    assert data["textTransform"] == "title"
+    assert data["words"] == [
+        {"text": "Opening", "start": 0.0, "end": 0.6},
+        {"text": "Last Word", "start": 0.8, "end": 1.0},
+    ]
 
 
 def test_render_fails_clearly_when_remotion_is_not_installed(tmp_path: Path):
@@ -151,6 +189,43 @@ def test_active_word_stays_on_last_spoken_word_between_words():
     assert json.loads(proc.stdout.strip()) == [0, 1, 2, 0]
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_caption_pages_do_not_cover_the_next_phrase_or_dead_air():
+    helper = REMOTION_PROJECT_DIR / "src" / "captionTiming.ts"
+    script = f"""
+        import {{ buildCaptionPages, captionPageAt }} from {json.dumps(helper.as_uri())};
+        const pages = buildCaptionPages([
+          {{text: 'Wait.', start: 0, end: 0.9}},
+          {{text: 'Now', start: 0.95, end: 1.2}},
+          {{text: 'After', start: 2, end: 2.4}},
+          {{text: 'averylongunbrokenexampleword', start: 2.42, end: 2.72}},
+        ], 3);
+        const samples = [0.94, 0.95, 1.5, 2.02, 2.42];
+        console.log(JSON.stringify(samples.map(t => captionPageAt(pages, t)?.words.map(w => w.text))));
+    """
+    proc = subprocess.run(
+        [
+            "node",
+            "--experimental-strip-types",
+            "--no-warnings",
+            "--input-type=module",
+            "-e",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert json.loads(proc.stdout) == [
+        ["Wait."],
+        ["Now"],
+        None,
+        ["After"],
+        ["averylongunbrokenexampleword"],
+    ]
+
+
 @pytest.mark.skipif(not is_remotion_ready(REMOTION_PROJECT_DIR), reason="Remotion not installed")
 def test_real_remotion_render_and_overlay(tmp_path: Path):
     import subprocess
@@ -190,6 +265,8 @@ def test_real_remotion_render_and_overlay(tmp_path: Path):
             ff,
             "-loglevel",
             "error",
+            "-ss",
+            "0.35",
             "-i",
             str(out),
             "-frames:v",
@@ -205,3 +282,9 @@ def test_real_remotion_render_and_overlay(tmp_path: Path):
     ).stdout
     r, g, b = raw[0], raw[1], raw[2]
     assert r >= 245 and g <= 10 and b <= 10, f"corner pixel is {(r, g, b)}, expected red"
+    # A sampled frame while HELLO is active includes the yellow highlight over the red source.
+    caption_band = raw[1080 * 3 * 680 : 1080 * 3 * 890]
+    assert any(
+        r > 190 and g > 170 and b < 100
+        for r, g, b in zip(caption_band[::3], caption_band[1::3], caption_band[2::3], strict=True)
+    )

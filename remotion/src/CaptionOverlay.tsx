@@ -1,13 +1,7 @@
+import { useMemo } from "react";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
-import { activeWordIndex } from "./captionTiming";
-import { useGsapTimeline } from "./motion/gsapFrame";
-import { ACCENT_YELLOW, BG_DEEP, FONT_DISPLAY, TEXT_PRIMARY } from "./theme";
-
-export type CaptionWord = {
-  text: string;
-  start: number;
-  end: number;
-};
+import { activeWordIndex, buildCaptionPages, captionPageAt, type CaptionWord } from "./captionTiming";
+import { ACCENT_YELLOW, BG_DEEP, easedProgress, FONT_DISPLAY, TEXT_PRIMARY } from "./theme";
 
 export type CaptionOverlayProps = {
   words: CaptionWord[];
@@ -18,6 +12,8 @@ export type CaptionOverlayProps = {
   primaryColor: string;
   fontSize: number;
   bottomPercent: number;
+  topPercent?: number;
+  stylePreset?: string;
 };
 
 export const defaultCaptionProps: CaptionOverlayProps = {
@@ -31,66 +27,37 @@ export const defaultCaptionProps: CaptionOverlayProps = {
   bottomPercent: 38,
 };
 
-// Text disappears this long after its last word ends, so the page does not flicker between words.
-const PAGE_TAIL_SEC = 0.15;
-
-// Each word pops from a slightly larger scale back to 1 when it starts being spoken.
-const POP_FROM_SCALE = 1.06;
-const POP_SEC = 0.35;
-
-type PopState = { pops: { scale: number }[] };
-
-const paginate = (words: CaptionWord[], wordsPerPage: number): CaptionWord[][] => {
-  const pages: CaptionWord[][] = [];
-  for (let i = 0; i < words.length; i += wordsPerPage) {
-    pages.push(words.slice(i, i + wordsPerPage));
-  }
-  return pages;
-};
+const BOX_PRESETS = new Set(["rapid", "kurz", "pill", "active_box"]);
 
 export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
   words,
-  fps,
   wordsPerPage,
   activeColor,
   primaryColor,
   fontSize,
   bottomPercent,
+  topPercent,
+  stylePreset = "rapid",
 }) => {
   const frame = useCurrentFrame();
-  const { fps: configFps, width, height, durationInFrames } = useVideoConfig();
-  const t = frame / (fps || configFps);
-  const durationSec = durationInFrames / configFps;
-
-  // One GSAP tween per word, placed at that word's start time. Word i's scale is read while it is active.
-  const { state: pop, frameState } = useGsapTimeline<PopState>(
-    () => ({ pops: words.map(() => ({ scale: POP_FROM_SCALE })) }),
-    (tl, s) => {
-      words.forEach((w, i) => {
-        tl.fromTo(s.pops[i], { scale: POP_FROM_SCALE }, { scale: 1, duration: POP_SEC, ease: "power2.out" }, w.start);
-      });
-    },
-    durationSec,
-    [words, durationSec],
-  );
-  frameState(frame, configFps);
-
-  const pages = paginate(words, Math.max(1, wordsPerPage));
-  const pageIndex = pages.findIndex((p) => {
-    const first = p[0];
-    const last = p[p.length - 1];
-    return t >= first.start && t < last.end + PAGE_TAIL_SEC;
-  });
-  const page = pageIndex >= 0 ? pages[pageIndex] : undefined;
+  const { fps, width } = useVideoConfig();
+  const t = frame / fps;
+  const pages = useMemo(() => buildCaptionPages(words, wordsPerPage), [words, wordsPerPage]);
+  const page = captionPageAt(pages, t);
 
   // Transparent background: the overlay is composited onto the finished Short by FFmpeg.
   if (!page) {
     return <AbsoluteFill style={{ backgroundColor: "transparent" }} />;
   }
 
-  const activeIndex = activeWordIndex(page, t);
-  const globalIndex = pageIndex * Math.max(1, wordsPerPage) + activeIndex;
-  const scale = pop.pops[globalIndex]?.scale ?? 1;
+  const activeIndex = activeWordIndex(page.words, t);
+  const wordStart = page.words[activeIndex].start;
+  const boxed = BOX_PRESETS.has(stylePreset);
+  const minimal = stylePreset === "minimal";
+  const cinematic = stylePreset === "cinematic";
+  const settle = 1 - easedProgress(t, wordStart, cinematic ? 0.2 : 0.17);
+  const scale = 1 + (minimal ? 0 : cinematic ? 0.025 : 0.09) * settle;
+  const lift = minimal ? 0 : (cinematic ? 2 : 4) * settle;
 
   return (
     <AbsoluteFill style={{ backgroundColor: "transparent" }}>
@@ -99,31 +66,39 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
           position: "absolute",
           left: 0,
           right: 0,
-          top: `${bottomPercent}%`,
-          width,
+          top: `${topPercent ?? bottomPercent}%`,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "baseline",
+          flexWrap: "wrap",
+          columnGap: "0.28em",
+          rowGap: "0.12em",
           textAlign: "center",
-          fontFamily: FONT_DISPLAY,
-          fontWeight: 500,
-          fontSize,
-          lineHeight: 1.25,
-          padding: `0 ${Math.round(width * 0.06)}px`,
+          fontFamily: cinematic ? "Georgia, serif" : FONT_DISPLAY,
+          fontWeight: cinematic || minimal ? 600 : 800,
+          fontSize: fontSize * width / 1080,
+          lineHeight: 1.15,
+          padding: `0 ${Math.round(width * 0.085)}px`,
           boxSizing: "border-box",
-          height: Math.round(height * 0.2),
         }}
       >
-        {page.map((w, i) => {
+        {page.words.map((w, i) => {
           const isActive = i === activeIndex;
+          const highlightedBox = boxed && isActive;
           return (
             <span
               key={`${w.start}-${i}`}
               style={{
-                color: isActive ? BG_DEEP : primaryColor,
-                display: "inline-block",
-                marginRight: "0.3em",
-                transform: isActive ? `scale(${scale})` : "none",
-                backgroundColor: isActive ? activeColor : "transparent",
-                borderRadius: "999px",
-                padding: "0.1em 0.4em",
+                color: isActive ? highlightedBox ? BG_DEEP : activeColor : primaryColor,
+                maxWidth: "100%",
+                overflowWrap: "anywhere",
+                transform: isActive ? `translateY(${lift}px) scale(${scale})` : "none",
+                backgroundColor: highlightedBox ? activeColor : "transparent",
+                borderRadius: boxed ? "0.26em" : undefined,
+                padding: boxed ? "0.07em 0.22em" : undefined,
+                WebkitTextStroke: highlightedBox ? undefined : `${minimal ? "0.035em" : "0.055em"} #101321`,
+                paintOrder: "stroke fill",
+                textShadow: highlightedBox ? undefined : "0 0.06em 0.12em #000C",
               }}
             >
               {w.text}

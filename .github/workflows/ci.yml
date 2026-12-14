@@ -45,6 +45,17 @@ jobs:
         working-directory: remotion
         run: npm ci
 
+      - name: Install FFmpeg and ffprobe on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          echo "IMAGEIO_FFMPEG_EXE=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+
+      - name: Install FFmpeg and ffprobe on Windows
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --yes --no-progress
+
       - name: Create virtual environment
         run: uv venv --python ${{ matrix.python-version }}
 

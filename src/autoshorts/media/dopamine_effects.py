@@ -25,6 +25,7 @@ from pathlib import Path
 from autoshorts.core.models import EditDecisionList, JumpCut, ZoomPunchIn
 from autoshorts.core.paths import escape_ffmpeg_filter_path, get_assets_dir
 from autoshorts.core.render_spec import CAM_GAMEPLAY_LAYOUT, CamLayoutSpec
+from autoshorts.media.ass_styler import shift_jump_cuts_for_hook
 from autoshorts.media.audio_master import build_loudnorm_filter
 from autoshorts.media.cam_layout import (
     build_cam_gameplay_stages,
@@ -210,7 +211,13 @@ def build_watermark_filter(
     )
 
 
-def calculate_optical_center(crop_focus: str = "center") -> tuple[str, str]:
+def calculate_optical_center(
+    crop_focus: str = "center",
+    *,
+    width_delta: str = "(iw-ow)",
+    height_delta: str = "(ih-oh)",
+    clock: str = "t",
+) -> tuple[str, str]:
     """Calculate optical (x, y) crop expressions for speaker-centered zoom punches.
 
     Aligns zoom center directly with the active speaker's face based on crop_focus:
@@ -221,12 +228,12 @@ def calculate_optical_center(crop_focus: str = "center") -> tuple[str, str]:
     """
     focus = (crop_focus or "center").strip().lower()
     if focus == "left":
-        return "(iw-ow)*0.22", "(ih-oh)*0.40"
+        return f"{width_delta}*0.22", f"{height_delta}*0.40"
     if focus == "right":
-        return "(iw-ow)*0.78", "(ih-oh)*0.40"
+        return f"{width_delta}*0.78", f"{height_delta}*0.40"
     if focus == "dynamic":
-        return "(iw-ow)*(0.5+0.25*sin(t*0.35))", "(ih-oh)/2"
-    return "(iw-ow)/2", "(ih-oh)/2"
+        return f"{width_delta}*(0.5+0.25*sin({clock}*0.35))", f"{height_delta}/2"
+    return f"{width_delta}/2", f"{height_delta}/2"
 
 
 def build_zoom_punch_filter(
@@ -237,38 +244,34 @@ def build_zoom_punch_filter(
     target_w: int = 1080,
     target_h: int = 960,
     crop_focus: str = "center",
+    fps: int = 30,
 ) -> tuple[str, str]:
-    """Generate dynamic zoom punch-in crop expressions for the top video stream.
-
-    Applies an optically centered crop (scaled back to target_w x target_h) with smooth ease-in / ease-out ramps
-    during specified intervals, centered directly on the active speaker.
-    """
+    """Animate a fixed-size video with eased, frame-evaluated foreground punch-ins."""
     if not zoom_punch_ins:
-        # Pass through unchanged
         return f"[{input_label}]copy[{output_label}]", output_label
 
-    # Build scale multiplier expression with smooth ease-in/ease-out ramp:
-    # 1.0 + sum((scale - 1.0) * between(t, start, end) * min(min((t - start) / ramp, (end - t) / ramp), 1.0))
-    terms = ["1.0"]
+    # FFmpeg's crop dimensions are evaluated only at initialization. zoompan can
+    # evaluate the scale each frame while emitting one frame per input frame.
+    strongest = "0"
     for punch in zoom_punch_ins:
-        start_t = punch.timestamp
-        end_t = punch.timestamp + punch.duration
-        scale_delta = punch.scale - 1.0
-        dur = max(0.01, punch.duration)
-        ramp = min(ramp_duration_sec, dur / 2.0)
+        start = punch.timestamp
+        end = start + punch.duration
+        ramp = min(ramp_duration_sec, punch.duration / 2.0)
         if ramp > 0.001:
-            ramp_factor = f"min(min((t-{start_t:.2f})/{ramp:.2f},({end_t:.2f}-t)/{ramp:.2f}),1.0)"
-            terms.append(f"({scale_delta:.2f}*between(t,{start_t:.2f},{end_t:.2f})*{ramp_factor})")
+            phase = f"clip(min(ot-{start:.6f},{end:.6f}-ot)/{ramp:.6f},0,1)"
+            envelope = f"(1-cos(PI*{phase}))/2"
         else:
-            terms.append(f"({scale_delta:.2f}*between(t,{start_t:.2f},{end_t:.2f}))")
+            envelope = f"between(ot,{start:.6f},{end:.6f})"
+        strongest = f"max({strongest},{punch.scale - 1.0:.6f}*({envelope}))"
 
-    scale_expr = "+".join(terms)
-    x_opt, y_opt = calculate_optical_center(crop_focus)
-    crop_str = (
-        f"[{input_label}]crop=w='iw/({scale_expr})':h='ih/({scale_expr})':"
-        f"x='{x_opt}':y='{y_opt}',scale={target_w}:{target_h}[{output_label}]"
+    x, y = calculate_optical_center(
+        crop_focus, width_delta="(iw-iw/zoom)", height_delta="(ih-ih/zoom)", clock="ot"
     )
-    return crop_str, output_label
+    return (
+        f"[{input_label}]zoompan=z='1+{strongest}':x='{x}':y='{y}':"
+        f"d=1:s={target_w}x{target_h}:fps={fps},setsar=1[{output_label}]",
+        output_label,
+    )
 
 
 def _post_cut_seam_timestamps(jump_cuts: Sequence[JumpCut]) -> list[float]:
@@ -278,14 +281,11 @@ def _post_cut_seam_timestamps(jump_cuts: Sequence[JumpCut]) -> list[float]:
     each cut interval ``[cut_start, cut_end]`` collapses to a single seam at
     ``cut_start - cumulative_prior_removed``.
     """
-    sorted_cuts = sorted(
-        (float(c.cut_start), float(c.cut_end))
-        for c in jump_cuts
-        if float(c.cut_end) > float(c.cut_start) >= 0.0
-    )
+    sorted_cuts = shift_jump_cuts_for_hook(jump_cuts, 0.0)
     seams: list[float] = []
     removed_so_far = 0.0
-    for c_start, c_end in sorted_cuts:
+    for cut in sorted_cuts:
+        c_start, c_end = cut.cut_start, cut.cut_end
         seam_t = max(0.0, c_start - removed_so_far)
         seams.append(round(seam_t, 3))
         removed_so_far += c_end - c_start
@@ -685,11 +685,7 @@ def build_complex_filtergraph(
     cam_seam_y: int | None = None
 
     # Pre-extract valid jump cuts
-    valid_cuts = (
-        [c for c in edl.jump_cuts if c.cut_end > c.cut_start >= 0]
-        if (edl and edl.jump_cuts)
-        else []
-    )
+    valid_cuts = shift_jump_cuts_for_hook(edl.jump_cuts, 0.0) if edl else []
     current_a = "0:a" if source_clip_has_audio else None
     wire_momentum = (
         enable_visual_momentum
@@ -765,6 +761,7 @@ def build_complex_filtergraph(
                 target_w=width,
                 target_h=top_h,
                 crop_focus=crop_focus,
+                fps=fps,
             )
             filter_stages.append(zoom_str)
         else:
@@ -904,28 +901,31 @@ def build_complex_filtergraph(
             f"setsar=1,fps={fps}[fg_scaled]"
         )
 
+        fg_final = "fg_scaled"
+        punches = []
         if dopamine_preset.enable_zoom_punch_ins and edl and edl.zoom_punch_ins:
-            remapped_punches = (
-                remap_punch_ins_for_cuts(edl.zoom_punch_ins, valid_cuts)
-                if valid_cuts
-                else edl.zoom_punch_ins
+            punches = remap_punch_ins_for_cuts(edl.zoom_punch_ins, valid_cuts)
+        momentum = bool(valid_cuts and wire_momentum)
+        if punches or momentum:
+            # Give motion filters a fixed canvas without stretching a narrow foreground.
+            filter_stages.append(
+                f"[fg_scaled]format=yuva420p,"
+                f"pad={width}:{fg_h}:(ow-iw)/2:(oh-ih)/2:color=black@0[fg_canvas]"
             )
-            if remapped_punches:
-                zoom_str, fg_final = build_zoom_punch_filter(
-                    remapped_punches,
-                    input_label="fg_scaled",
-                    output_label="fg_zoomed",
-                    target_w=width,
-                    target_h=fg_h,
-                    crop_focus=crop_focus,
-                )
-                filter_stages.append(zoom_str)
-            else:
-                fg_final = "fg_scaled"
-        else:
-            fg_final = "fg_scaled"
+            fg_final = "fg_canvas"
+        if punches:
+            zoom_str, fg_final = build_zoom_punch_filter(
+                punches,
+                input_label=fg_final,
+                output_label="fg_zoomed",
+                target_w=width,
+                target_h=fg_h,
+                crop_focus=crop_focus,
+                fps=fps,
+            )
+            filter_stages.append(zoom_str)
 
-        if valid_cuts and wire_momentum:
+        if momentum:
             mom_str, mom_out = build_visual_momentum_filter(
                 valid_cuts,
                 input_label=fg_final,
@@ -955,6 +955,7 @@ def build_complex_filtergraph(
                 target_w=width,
                 target_h=height,
                 crop_focus=crop_focus,
+                fps=fps,
             )
             filter_stages.append(zoom_str)
         else:
@@ -1008,6 +1009,7 @@ def build_complex_filtergraph(
                 target_w=width,
                 target_h=height,
                 crop_focus=crop_focus,
+                fps=fps,
             )
             filter_stages.append(zoom_str)
         else:
@@ -1083,6 +1085,7 @@ def build_complex_filtergraph(
                 target_w=width,
                 target_h=top_h,
                 crop_focus=crop_focus,
+                fps=fps,
             )
             filter_stages.append(zoom_str)
         else:

@@ -214,10 +214,10 @@ def test_build_zoom_punch_filter():
     crop_str, out_label = build_zoom_punch_filter(
         punches, input_label="top_in", output_label="top_out"
     )
-    assert "crop=w='iw/" in crop_str
-    assert "between(t,5.00,5.80)" in crop_str
-    assert "between(t,12.00,13.00)" in crop_str
-    assert "scale=1080:960[top_out]" in crop_str
+    assert "[top_in]zoompan=z=" in crop_str
+    assert "min(ot-5.000000,5.800000-ot)" in crop_str
+    assert "min(ot-12.000000,13.000000-ot)" in crop_str
+    assert "d=1:s=1080x960:fps=30,setsar=1[top_out]" in crop_str
     assert out_label == "top_out"
 
 
@@ -229,9 +229,7 @@ def test_build_zoom_punch_filter_smooth_ramp():
     crop_str, out_label = build_zoom_punch_filter(
         punches, input_label="v_in", output_label="v_out", ramp_duration_sec=0.15
     )
-    # Ramp up: (t - 2.00) / 0.15, Ramp down: (3.00 - t) / 0.15 clamped to 1.0
-    assert "min(min((t-2.00)/0.15,(3.00-t)/0.15),1.0)" in crop_str
-    assert "between(t,2.00,3.00)" in crop_str
+    assert "cos(PI*clip(min(ot-2.000000,3.000000-ot)/0.150000,0,1))" in crop_str
     assert "v_out" == out_label
 
 
@@ -272,7 +270,7 @@ def test_complex_filtergraph_with_high_dopamine():
     assert "[1:v]scale=1080:960" in fg
     assert "vstack=inputs=2" in fg
     # Zoom punch
-    assert "between(t,4.00,4.60)" in fg
+    assert "zoompan=" in fg and "min(ot-4.000000,4.600000-ot)" in fg
     # Progress bar
     assert "color=c=red@0.8" in fg
     # Subtitles
@@ -866,11 +864,11 @@ def test_calculate_optical_center_and_zoom_punch_crop():
 
     punches = [ZoomPunchIn(timestamp=3.0, scale=1.15, duration=0.8, emphasis_word="SPEAKER")]
     crop_left, _ = build_zoom_punch_filter(punches, crop_focus="left")
-    assert "x='(iw-ow)*0.22'" in crop_left
-    assert "y='(ih-oh)*0.40'" in crop_left
+    assert "x='(iw-iw/zoom)*0.22'" in crop_left
+    assert "y='(ih-ih/zoom)*0.40'" in crop_left
 
     crop_right, _ = build_zoom_punch_filter(punches, crop_focus="right")
-    assert "x='(iw-ow)*0.78'" in crop_right
+    assert "x='(iw-iw/zoom)*0.78'" in crop_right
 
 
 def test_build_split_separator_filter_glow_and_shadow():

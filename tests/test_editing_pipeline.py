@@ -224,7 +224,8 @@ def test_full_blur_bg_remaps_zoom_punches_after_jump_cuts():
         sfx_input_index=2,
     )
     # 6.0s source time shifts earlier by 2.0s cut -> 4.00s..4.80s on the post-cut timeline
-    assert "between(t,4.00,4.80)" in fg
+    assert "zoompan=" in fg and "min(ot-4.000000,4.800000-ot)" in fg
+    assert "format=yuva420p,pad=1080:608:(ow-iw)/2:(oh-ih)/2:color=black@0" in fg
     assert "adelay=4000|4000" in fg
 
 

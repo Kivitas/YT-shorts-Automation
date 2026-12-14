@@ -502,26 +502,25 @@ def shift_jump_cuts_for_hook(
     The EDL stores cuts in source-clip time (between hook_in and hook_out), but the render trims
     the input with ``-ss hook_in`` first, so filters, captions and the Remotion plan all work on
     a timeline that starts at hook_in. Cuts entirely before hook_in vanish; one straddling it is
-    clamped to start at 0.
+    clamped to start at 0. Overlapping cuts remove their union once.
     """
     if not jump_cuts:
         return []
-    if hook_in_sec <= 0.0:
-        return list(jump_cuts)
+    hook_in_sec = max(0.0, hook_in_sec)
     shifted: list[JumpCut] = []
-    for c in jump_cuts:
-        new_end = c.cut_end - hook_in_sec
-        if new_end <= 0.0:
+    for cut in sorted(jump_cuts, key=lambda item: item.cut_start):
+        if not (0 <= cut.cut_start < cut.cut_end):
             continue
-        new_start = max(0.0, c.cut_start - hook_in_sec)
-        if new_end > new_start:
-            shifted.append(
-                JumpCut(
-                    cut_start=round(new_start, 3),
-                    cut_end=round(new_end, 3),
-                    reason=getattr(c, "reason", "") or "",
-                )
-            )
+        start = round(max(0.0, cut.cut_start - hook_in_sec), 3)
+        end = round(cut.cut_end - hook_in_sec, 3)
+        if end <= start:
+            continue
+        if shifted and start <= shifted[-1].cut_end:
+            shifted[-1].cut_end = max(end, shifted[-1].cut_end)
+            continue
+        shifted.append(
+            JumpCut(cut_start=start, cut_end=end, reason=getattr(cut, "reason", "") or "")
+        )
     return shifted
 
 
@@ -564,10 +563,7 @@ def remap_words_for_jump_cuts(
             ]
         return res
 
-    sorted_cuts = sorted(
-        [c for c in jump_cuts if c.cut_end > c.cut_start >= 0],
-        key=lambda c: c.cut_start,
-    )
+    sorted_cuts = shift_jump_cuts_for_hook(jump_cuts, 0.0)
     if not sorted_cuts:
         res = [w if isinstance(w, TimedWord) else TimedWord.from_dict(w) for w in words]
         if fps is not None and fps > 0:
@@ -857,7 +853,8 @@ def build_ass_script(
     # If hook_in trimming was applied, offset word timestamps
     if hook_in_sec > 0:
         words = offset_words_for_hook(words, hook_in_sec)
-        jump_cuts = shift_jump_cuts_for_hook(jump_cuts, hook_in_sec)
+
+    jump_cuts = shift_jump_cuts_for_hook(jump_cuts, hook_in_sec)
 
     # If jump cuts exist, remap word timestamps to close excised dead-air gaps
     if jump_cuts:

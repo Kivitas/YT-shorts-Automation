@@ -280,8 +280,8 @@ def test_cam_panel_zooms_but_gameplay_panel_does_not():
     graph = _graph(
         dopamine_preset=get_dopamine_preset("high"), edl=edl, enable_chyron=False, chyron_text=None
     )
-    assert "[cam_pre_zoom]crop=w='iw/(1.0+(" in graph
-    assert "between(t,5.00,5.80)" in graph  # 6.0 shifted by the 1s cut
+    assert "[cam_pre_zoom]zoompan=" in graph
+    assert "min(ot-5.000000,5.800000-ot)" in graph  # 6.0 shifted by the 1s cut
     assert "[cam_panel]" in graph
     game = next(s for s in graph.split("; ") if s.endswith("[game_panel]"))
     assert "between" not in game

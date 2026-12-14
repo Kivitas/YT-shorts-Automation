@@ -65,6 +65,15 @@ def test_shift_accumulates_across_several_cuts():
     assert _spans(out) == [("MID", 1.5, 2.0), ("LATER", 4.0, 4.5)]
 
 
+def test_overlapping_cuts_remove_time_once_in_both_caption_paths():
+    cuts = [_cut(4.0, 5.0), _cut(3.0, 4.5)]
+    words = [TimedWord("AFTER", 6.0, 6.5)]
+    assert _spans(remap_words_for_jump_cuts(words, cuts)) == [("AFTER", 4.0, 4.5)]
+    remotion_words, duration = build_caption_timeline(words, jump_cuts=cuts, total_duration_sec=8.0)
+    assert _spans(remotion_words) == [("AFTER", 4.0, 4.5)]
+    assert duration == pytest.approx(6.0)
+
+
 # (d) Hook trim of 2 s: words before it dropped, words after it shifted by 2 s.
 def test_hook_trim_drops_early_words_and_shifts_later_words():
     words = [
@@ -155,9 +164,14 @@ def test_jump_cuts_shifted_onto_hook_trimmed_timeline():
         hook_in_sec=2.0,
         hook_out_sec=12.0,
         jump_cuts=cuts,
-        zoom_punch_ins=[ZoomPunchIn(timestamp=1.0, duration=0.5), ZoomPunchIn(timestamp=6.0)],
+        zoom_punch_ins=[
+            ZoomPunchIn(timestamp=1.0, duration=0.5),
+            ZoomPunchIn(timestamp=1.75, duration=0.75),
+            ZoomPunchIn(timestamp=6.0),
+        ],
     )
     local = _edl_on_trimmed_timeline(edl, 2.0)
     assert [(c.cut_start, c.cut_end) for c in local.jump_cuts] == [(2.0, 3.0)]
-    assert [p.timestamp for p in local.zoom_punch_ins] == [4.0]
+    assert [p.timestamp for p in local.zoom_punch_ins] == [0.0, 4.0]
+    assert local.zoom_punch_ins[0].duration == pytest.approx(0.5)
     assert _edl_on_trimmed_timeline(edl, 0.0) is edl
