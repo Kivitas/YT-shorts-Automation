@@ -36,6 +36,11 @@
           <h3>Animate a story</h3>
           <p>Open <strong>Make a Short from a story</strong> under Source. Enter a story and choose one to three scenes. Let the configured AI provider choose a style, or start with a command such as <code>/low-poly A dog waits at a station and spots its owner</code>. Preview the finished MP4, then use it as the source for a Short.</p>
           <details>
+            <summary>Plan or provide a script</summary>
+            <p>Open <strong>Studio → Source → Plan with your model</strong> and send a message to your configured provider. Use the latest reply or paste your own text into the script box. <strong>Render narration</strong> uses the supplied words for a captioned Short. <strong>Animate brief</strong> accepts an animation brief starting with a command such as <code>/low-poly</code>. Review the finished video before publishing.</p>
+            <p>With the dashboard running, use <code>python run.py studio --help</code> from your terminal. The local CLI uses the same settings and returns JSON for scripts or local AI tools.</p>
+          </details>
+          <details>
             <summary>Animation slash commands</summary>
             <p>The story API supports <code>/anthropic</code>, <code>/breakdown</code>, <code>/dan-koe</code>, <code>/graph</code>, <code>/kurzgesagt</code>, <code>/low-poly</code>, <code>/map-route</code>, <code>/minecraft</code>, <code>/minimalistic-graphics</code>, <code>/ps2</code>, <code>/roblox</code>, <code>/sims</code>, and <code>/vox</code>. Give <code>/graph</code> the numbers you want plotted and <code>/map-route</code> the route you want shown.</p>
             <p>From the AutoShorts repository, run <code>python run.py animate setup</code> once to install the rendering kit. Use Claude Code for the voiceover and custom shots in <code>/stick-figure</code>, <code>/zach-d-films</code>, and its alias <code>/zach-3d-films</code>. Those projects may need <code>python run.py animate setup --voice</code>. <a href="https://github.com/Kivitas/YT-shorts-Automation/blob/main/docs/animation-skills.md">Animation setup and command reference</a></p>
@@ -135,6 +140,7 @@
       <dl class="help-definitions">
         <dt>Upload now</dt><dd>Send an approved clip to the selected channel when its publishing requirements are complete. Check the channel and privacy first.</dd>
         <dt>Schedule</dt><dd>Choose a publish time on the reviewed clip. Keep AutoShorts running if the Local Scheduler is responsible for sending the upload. YouTube server-side scheduling is a separate option in Settings.</dd>
+        <dt>Push multiple uploads</dt><dd>In Publish, choose Shorts, Long-form, or All videos. Enter a count and choose Push now, or choose Push all eligible. The queue honors upload limits and holds videos that need a native YouTube sound or collaborator handoff.</dd>
         <dt>Export or Finish in YouTube</dt><dd>Use Export to save the MP4. Use Finish in YouTube when a native sound or collaborator step is pending, then record the final URL in Publish.</dd>
         <dt>Render or OAuth failed</dt><dd>Open the job’s stage details and review the reported error. For animation setup failures, run <code>python run.py animate setup</code>. For an expired upload token, re-approve OAuth in Settings. For an uncertain upload, check the target channel before retrying.</dd>
         <dt>Wrong framing, captions, or sound</dt><dd>Check the reviewed render, edit the affected settings, and rerender before publishing. Use the native Shorts editor to change the library track or its volume.</dd>

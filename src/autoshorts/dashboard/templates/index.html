@@ -128,9 +128,9 @@
           <button id="scheduler-toggle-btn" class="btn btn-secondary btn-sm" onclick="toggleScheduler()">
             <span id="scheduler-toggle">Pause Scheduler</span>
           </button>
-          <button id="scheduler-upload-now-btn" class="btn btn-primary btn-sm" onclick="triggerImmediateUpload()" title="Trigger immediate upload of next queued video">
+          <button id="scheduler-upload-now-btn" class="btn btn-primary btn-sm" onclick="switchMainView('view-studio'); selectShortsStep('publish', true)" title="Open bulk publishing controls">
             <svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 4px; vertical-align: -2px;"><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path></svg>
-            <span id="scheduler-upload-now-text">Upload Now</span>
+            <span id="scheduler-upload-now-text">Push queue</span>
           </button>
           <span class="pending-badge" id="pending-slots-count">0 queued slots</span>
         </div>
@@ -273,6 +273,30 @@
                   <a id="shorts-animation-preview" target="_blank" rel="noopener" hidden>Preview animation</a>
                 </div>
                 <small id="shorts-animation-status" role="status" aria-live="polite"></small>
+              </details>
+              <details class="shorts-disclosure" id="shorts-model-workspace">
+                <summary>Plan with your model</summary>
+                <div class="studio-assist">
+                  <div id="shorts-chat-history" class="studio-chat-history" role="log" aria-label="Planning conversation" aria-live="polite"></div>
+                  <div class="control-group">
+                    <label for="shorts-chat-message">Message the model</label>
+                    <textarea id="shorts-chat-message" rows="2" maxlength="6000" placeholder="Plan a 30-second Short about this topic…"></textarea>
+                  </div>
+                  <div class="shorts-action-row">
+                    <button type="button" id="shorts-chat-send" class="btn btn-primary btn-sm">Send</button>
+                    <button type="button" id="shorts-chat-clear" class="btn btn-secondary btn-sm">New conversation</button>
+                  </div>
+                  <div class="control-group">
+                    <label for="shorts-chat-draft">Script or animation brief</label>
+                    <textarea id="shorts-chat-draft" rows="4" maxlength="6000" placeholder="Paste a narration script or start an animation brief with /low-poly"></textarea>
+                  </div>
+                  <div class="shorts-action-row">
+                    <button type="button" id="shorts-chat-use-reply" class="btn btn-secondary btn-sm" disabled>Use latest reply</button>
+                    <button type="button" id="shorts-chat-animate" class="btn btn-secondary btn-sm">Animate brief</button>
+                    <button type="button" id="shorts-chat-narrate" class="btn btn-secondary btn-sm">Render narration</button>
+                  </div>
+                  <small id="shorts-chat-status" role="status" aria-live="polite"></small>
+                </div>
               </details>
               <div class="shorts-input-row">
                 <div class="control-group">
@@ -1153,10 +1177,25 @@
       </section>
       <section class="card shorts-publish-card" data-shorts-panel="publish" aria-labelledby="shorts-publish-title">
         <h3 id="shorts-publish-title" class="shorts-heading" tabindex="-1">Publish</h3>
-        <div class="control-group">
-          <label for="shorts-publish-job">Clip</label>
-          <select id="shorts-publish-job"><option value="">Choose a rendered clip</option></select>
+        <div class="studio-batch-box">
+          <h4>Push approved uploads</h4>
+          <fieldset class="studio-batch-scope">
+            <legend>Video type</legend>
+            <label><input type="radio" name="shorts-batch-scope" value="all" checked> All videos</label>
+            <label><input type="radio" name="shorts-batch-scope" value="shorts"> Shorts</label>
+            <label><input type="radio" name="shorts-batch-scope" value="videos"> Long-form</label>
+          </fieldset>
+          <div class="shorts-action-row studio-batch-actions">
+            <label for="shorts-batch-count">Number to push</label>
+            <input type="number" id="shorts-batch-count" min="1" step="1" value="1" inputmode="numeric">
+            <button type="button" id="shorts-batch-push" class="btn btn-primary btn-sm">Push now</button>
+            <button type="button" id="shorts-batch-all" class="btn btn-secondary btn-sm">Push all eligible</button>
+          </div>
+          <small id="shorts-batch-options"></small>
+          <p id="shorts-batch-status" class="shorts-inline-status" role="status" aria-live="polite"></p>
         </div>
+        <h4>Review an individual video</h4>
+        <div id="shorts-publish-job" class="studio-publish-list" role="group" aria-label="Rendered videos"></div>
         <p id="shorts-publish-status" class="shorts-inline-status" role="status"></p>
         <div id="shorts-publish-content"></div>
       </section>

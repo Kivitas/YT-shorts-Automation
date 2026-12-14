@@ -5,6 +5,10 @@ let shortsAttachedMedia = null;
 let shortsReviewId = null;
 let shortsReviewRevision = null;
 let shortsPublishRequest = 0;
+let shortsPublishSelection = "";
+let shortsPublishListKey = "";
+let shortsBatchRunning = false;
+let shortsChatMessages = [];
 let shortsLegacyLayout = "split_50_50";
 
 const shortsElement = id => document.getElementById(id);
@@ -79,6 +83,7 @@ function selectShortsStep(step, focus = false) {
   if (step === "publish") {
     shortsSyncPublishJobs(_jobsCache);
     loadShortsPublish();
+    refreshShortsBatch();
   }
   if (focus) shortsElement({ source: "links-input", review: "shorts-review-title", publish: "shorts-publish-title" }[step]).focus();
 }
@@ -521,21 +526,146 @@ function shortsSyncReviewVideo(jobs) {
 }
 
 function shortsSyncPublishJobs(jobs) {
-  const select = shortsElement("shorts-publish-job");
-  if (!select) return;
-  const selected = select.value;
-  const available = jobs.filter(job => job.rendered_video_path || job.youtube_video_id || job.upload_result?.video_id || job.id === selected);
-  const options = [["", "Choose a rendered clip"], ...available.map(job => [job.id, `${shortsJobTitle(job)} · ${job.status.replace(/_/g, " ").toLowerCase()}`])];
-  if (Array.from(select.options).every((option, index) => option.value === options[index]?.[0] && option.text === options[index]?.[1]) && select.options.length === options.length) return;
-  select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
-  select.value = selected;
-  if (select.selectedIndex === -1) select.selectedIndex = 0;
+  const list = shortsElement("shorts-publish-job");
+  if (!list) return;
+  const available = jobs.filter(job => job.rendered_video_path || job.youtube_video_id || job.upload_result?.video_id || job.id === shortsPublishSelection);
+  if (!available.some(job => job.id === shortsPublishSelection)) shortsPublishSelection = "";
+  const key = JSON.stringify([shortsPublishSelection, ...available.map(job => [job.id, shortsJobTitle(job), job.status])]);
+  if (key === shortsPublishListKey) return;
+  shortsPublishListKey = key;
+  list.replaceChildren();
+  for (const job of available) {
+    const button = shortsButton(`${shortsJobTitle(job)} · ${job.status.replace(/_/g, " ").toLowerCase()}`, () => {
+      shortsPublishSelection = job.id;
+      for (const item of list.querySelectorAll("button")) item.setAttribute("aria-pressed", String(item === button));
+      loadShortsPublish();
+    });
+    button.setAttribute("aria-pressed", String(job.id === shortsPublishSelection));
+    list.append(button);
+  }
+  if (!available.length) list.append(shortsNode("p", "Rendered clips will appear here.", "shorts-inline-note"));
 }
 
 function openShortsPublish(jobId) {
-  shortsSyncPublishJobs(_jobsCache);
-  shortsElement("shorts-publish-job").value = jobId;
+  shortsPublishSelection = jobId;
   selectShortsStep("publish", true);
+}
+
+function shortsBatchScope() {
+  return document.querySelector('input[name="shorts-batch-scope"]:checked')?.value || "all";
+}
+
+async function refreshShortsBatch() {
+  const scope = shortsBatchScope();
+  try {
+    const data = await shortsRequest(`/api/scheduler/upload-batch?scope=${encodeURIComponent(scope)}`);
+    if (scope !== shortsBatchScope()) return;
+    shortsElement("shorts-batch-options").textContent = `${data.eligible} eligible · ${data.held} held for review, handoff, or an upload target`;
+  } catch (error) {
+    shortsElement("shorts-batch-options").textContent = "Queue availability could not be loaded.";
+  }
+}
+
+async function pushShortsBatch(all) {
+  if (shortsBatchRunning) return;
+  const status = "shorts-batch-status";
+  const scope = shortsBatchScope();
+  const count = all ? null : shortsElement("shorts-batch-count").valueAsNumber;
+  if (!all && (!Number.isInteger(count) || count < 1)) return shortsStatus(status, "Enter a whole number greater than zero.", true);
+  if (!window.confirm(all ? "Push all eligible uploads in this group now?" : `Push up to ${count} eligible uploads now?`)) return;
+  shortsBatchRunning = true;
+  const buttons = [shortsElement("shorts-batch-push"), shortsElement("shorts-batch-all")];
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    let batch = await shortsRequest("/api/scheduler/upload-batch", "POST", { scope, count });
+    const url = `/api/scheduler/upload-batch/${encodeURIComponent(batch.id)}`;
+    while (batch.status === "queued" || batch.status === "running") {
+      shortsStatus(status, `${batch.results.length} of ${batch.requested} processed…`);
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      batch = await shortsRequest(url);
+    }
+    const sent = batch.results.filter(item => item.status === "dispatched").length;
+    shortsStatus(status, `${sent} of ${batch.requested} dispatched.${batch.error ? ` ${batch.error}` : ""}`, Boolean(batch.error));
+    await Promise.allSettled([refreshShortsBatch(), refreshJobs(), refreshSchedulerSlots()]);
+  } catch (error) {
+    shortsStatus(status, error.message, true);
+  } finally {
+    shortsBatchRunning = false;
+    buttons.forEach(button => { button.disabled = false; });
+  }
+}
+
+function renderShortsChat() {
+  const history = shortsElement("shorts-chat-history");
+  history.replaceChildren(...shortsChatMessages.map(turn => {
+    const entry = shortsNode("article", undefined, `studio-chat-${turn.role}`);
+    entry.append(shortsNode("strong", turn.role === "user" ? "You" : "Model"), shortsNode("p", turn.content));
+    return entry;
+  }));
+  history.scrollTop = history.scrollHeight;
+  shortsElement("shorts-chat-use-reply").disabled = !shortsChatMessages.some(turn => turn.role === "assistant");
+}
+
+async function sendShortsChat() {
+  const content = shortsValue("shorts-chat-message");
+  if (!content) return;
+  const status = "shorts-chat-status";
+  const send = shortsElement("shorts-chat-send");
+  const clear = shortsElement("shorts-chat-clear");
+  send.disabled = clear.disabled = true;
+  shortsStatus(status, "Waiting for your model…");
+  const turn = { role: "user", content };
+  const messages = [...shortsChatMessages, turn].slice(-19);
+  while (messages.length > 1 && messages.reduce((total, item) => total + item.content.length, 0) > 24000) messages.shift();
+  try {
+    const data = await shortsRequest("/api/studio/chat", "POST", { messages });
+    shortsChatMessages.push(turn, { role: "assistant", content: data.reply });
+    if (shortsValue("shorts-chat-message") === content) shortsElement("shorts-chat-message").value = "";
+    renderShortsChat();
+    shortsStatus(status);
+  } catch (error) {
+    shortsStatus(status, error.message, true);
+  } finally {
+    send.disabled = clear.disabled = false;
+  }
+}
+
+function useShortsChatReply() {
+  const reply = shortsChatMessages.slice().reverse().find(turn => turn.role === "assistant");
+  if (!reply) return;
+  shortsElement("shorts-chat-draft").value = reply.content;
+  shortsElement("shorts-chat-draft").focus();
+}
+
+function animateShortsChatDraft() {
+  const draft = shortsValue("shorts-chat-draft");
+  if (!draft) return shortsStatus("shorts-chat-status", "Enter an animation brief first.", true);
+  const story = shortsElement("shorts-animation-story");
+  story.value = draft;
+  story.closest("details").open = true;
+  story.focus();
+  if (!shortsElement("shorts-generate-animation").disabled) generateShortsAnimation();
+}
+
+async function narrateShortsChatDraft() {
+  const script = shortsValue("shorts-chat-draft");
+  const status = "shorts-chat-status";
+  if (!script) return shortsStatus(status, "Enter a narration script first.", true);
+  const button = shortsElement("shorts-chat-narrate");
+  button.disabled = true;
+  shortsStatus(status, "Rendering the supplied narration…");
+  try {
+    const data = await shortsRequest("/api/faceless/create", "POST", {
+      script_body: script, style_preset: "minimal", layout_mode: "full_center_crop", background_category: "none",
+    });
+    if (!data.success || !data.job?.id) throw new Error(data.message || "The narrated Short could not be rendered.");
+    await refreshJobs();
+    shortsStatus(status, "Narrated Short rendered. Open Review to edit it.");
+  } catch (error) {
+    shortsStatus(status, error.message, true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function shortsConstrainEditor() {
@@ -610,7 +740,7 @@ function shortsLabeledInput(labelText, value, type = "text") {
 }
 
 async function loadShortsPublish() {
-  const jobId = shortsValue("shorts-publish-job");
+  const jobId = shortsPublishSelection;
   const content = shortsElement("shorts-publish-content");
   const requestId = ++shortsPublishRequest;
   content.replaceChildren();
@@ -928,11 +1058,18 @@ function initShortsWorkflow() {
     "shorts-remove-source": ["click", removeShortsSource],
     "shorts-review-edit": ["click", () => openEditJobModal(shortsReviewId)],
     "shorts-review-publish": ["click", () => openShortsPublish(shortsReviewId)],
-    "shorts-publish-job": ["change", loadShortsPublish],
+    "shorts-batch-push": ["click", () => pushShortsBatch(false)],
+    "shorts-batch-all": ["click", () => pushShortsBatch(true)],
+    "shorts-chat-send": ["click", sendShortsChat],
+    "shorts-chat-clear": ["click", () => { shortsChatMessages = []; renderShortsChat(); shortsStatus("shorts-chat-status"); }],
+    "shorts-chat-use-reply": ["click", useShortsChatReply],
+    "shorts-chat-animate": ["click", animateShortsChatDraft],
+    "shorts-chat-narrate": ["click", narrateShortsChatDraft],
     "edit-sound-mode": ["change", () => shortsSyncSoundFields("edit")],
     "edit-clip-only": ["change", shortsConstrainEditor],
   };
   Object.entries(events).forEach(([id, [event, callback]]) => shortsElement(id).addEventListener(event, callback));
+  document.querySelectorAll('input[name="shorts-batch-scope"]').forEach(input => input.addEventListener("change", refreshShortsBatch));
   document.querySelectorAll("[data-studio-step]").forEach(button => {
     button.addEventListener("click", () => selectShortsStep(button.dataset.studioStep, true));
   });

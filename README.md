@@ -78,6 +78,12 @@ Remotion can use Chromium or Chrome already on your `PATH`. Set the `AUTOSHORTS_
 
 Remotion caption presets control phrase breaks, legibility, and word animation. Raea and FFmpeg ease foreground punch-ins around the edit, while subtitle timing counts overlapping jump cuts only once.
 
+In **Studio → Source → Plan with your model**, use the configured API provider to plan a Short. Copy a reply to the draft or paste your own script. Choose **Render narration** for a captioned Short from your text or **Animate brief** for an animation, optionally starting with a slash command.
+
+In **Publish**, choose Shorts, Long-form, or All videos. Enter a count and click **Push now**, or choose **Push all eligible**. Upload limits still apply, and clips that need native Shorts sounds or collaborator invites stay in the manual handoff.
+
+With the dashboard running, `python run.py studio --help` lists local CLI equivalents. They accept stdin and return JSON for scripts or local AI tools. [Studio CLI examples](docs/animation-skills.md#studio-cli)
+
 For standalone animated footage, the bundled Claude Animation Skills add 16 project slash commands, including `/graph`, `/vox`, and `/stick-figure`. The AutoShorts `animate` command also renders prepared specs and explainer projects. [Animation skills and examples](docs/animation-skills.md)
 
 - **Glassmorphic & Claymorphic Interface**: Sleek dark-mode aesthetic featuring frosted translucent glass surfaces (`backdrop-filter: blur`), subtle borders, tactile claymorphic elevation, and pastel accent glows.

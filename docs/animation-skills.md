@@ -55,3 +55,28 @@ python run.py animate render /zach-3d-films work/my-3d-explainer --snap 1,4
 ## Edit in Shorts Studio
 
 To work on a finished animation, open **Source → Import an authorized video file** in Shorts Studio and attach the MP4. A silent animation becomes one candidate in its approved range without speech analysis and keeps any text already rendered into the source. Use the existing review tools for trim and framing. For a campaign, attach the file to its approved source.
+
+
+## Studio CLI
+
+Start the local dashboard with `python run.py dashboard`. Configure the model in **Settings → AI Providers & Keys**, then run the following in a second terminal. The CLI uses the same provider, render queue, upload limits, and handoff rules as the dashboard.
+
+```bash
+python run.py studio commands
+python run.py studio chat "Write a 30-second script about tidal pools." --history session.json
+python run.py studio animate "/low-poly A tide pool fills as the water returns." --scenes 2 --wait
+python run.py studio use-animation ANIMATION_ID
+python run.py studio narrate - --title "Life in a Tide Pool" < narration.txt
+python run.py studio clip "https://www.youtube.com/watch?v=VIDEO_ID" --count 2
+python run.py studio job JOB_ID
+python run.py studio edit JOB_ID - < review-options.json
+python run.py studio rerender JOB_ID
+python run.py studio queue --scope shorts
+python run.py studio push --scope shorts --count 3 --wait
+python run.py studio push --scope shorts --all --wait
+python run.py studio handoff JOB_ID
+```
+
+Chat history is optional and stored in the file you choose. The narration command uses your script as the voiceover and requires the dashboard's TTS and rendering dependencies. For asynchronous work, use `animation-status` or `batch-status` with the returned ID. The API returns status as JSON. A terminal command with `--wait` exits with a nonzero code when the requested render or dispatch stops. Upload commands dispatch eligible jobs immediately. Complete native sound selection in the YouTube Shorts editor and send creator invites in YouTube Studio.
+
+Use `--campaign CAMPAIGN_ID --source SOURCE_ID` to clip a saved campaign source. The edit command accepts the same JSON fields as the dashboard review API, including `publish_hashtags`, `collaborators`, `audio_cleanup`, and `native_sound_mode`.

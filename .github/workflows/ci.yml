@@ -72,6 +72,8 @@ jobs:
         run: uv run --with pip-audit pip-audit
 
       - name: Run test suite (with coverage)
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/autoshorts.coverage
         run: uv run pytest -q --cov=autoshorts --cov-report=term
 
       - name: Test run must leave no untracked files

@@ -857,8 +857,6 @@ async function renderMoneyPrinterShort() {
   const preset = document.getElementById("mp-preset-select") ? document.getElementById("mp-preset-select").value : "hormozi";
   const bg = document.getElementById("mp-bg-select") ? document.getElementById("mp-bg-select").value : "minecraft";
   const duration = document.getElementById("mp-duration-select") ? document.getElementById("mp-duration-select").value : "45s";
-  const bgm = document.getElementById("mp-bgm-select") ? document.getElementById("mp-bgm-select").value : "drift_phonk";
-
   const hook = document.getElementById("mp-script-hook") ? document.getElementById("mp-script-hook").value.trim() : "";
   const script = document.getElementById("mp-script-body") ? document.getElementById("mp-script-body").value.trim() : "";
   const title = document.getElementById("mp-script-title") ? document.getElementById("mp-script-title").value.trim() : "";
@@ -878,43 +876,25 @@ async function renderMoneyPrinterShort() {
   const payload = {
     niche, topic, language: lang, voice,
     style_preset: preset, background_category: bg,
-    duration, bg_music: bgm,
+    duration_target_sec: Number.parseInt(duration, 10),
     hook_text: hook, script_body: script,
     title, hashtags
   };
 
-  let jobId = `mp_${Date.now()}`;
   try {
-    const res = await fetch("/api/moneyprinter/create", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.job_id) jobId = data.job_id;
+    const data = await shortsRequest("/api/moneyprinter/create", "POST", payload);
+    if (!data.success || !data.job?.id) throw new Error(data.message || "No video job was created.");
+    showToast(`Narrated Short rendered. Job ${data.job.id}`, "success");
+    switchMainView("view-studio");
+    await Promise.allSettled([loadMpTopics(), refreshJobs()]);
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    if (renderBtn) {
+      renderBtn.textContent = "Render Faceless AI Short (TTS + FFmpeg)";
+      renderBtn.disabled = false;
     }
-  } catch (err) {
-    console.debug("Faceless Studio create fallback:", err);
   }
-
-  // Record in topic history
-  _mpTopicsCache.unshift({
-    topic: topic || hook.slice(0, 40) || "Faceless AI Short",
-    niche,
-    date: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    status: "✓ Cached in SQLite"
-  });
-  loadMpTopics();
-
-  if (renderBtn) {
-    renderBtn.textContent = "🎙️ Render Faceless AI Short (TTS + FFmpeg)";
-    renderBtn.disabled = false;
-  }
-
-  showToast(`🎙️ Faceless Short Scheduled! Job ID: ${jobId}`);
-  switchMainView("view-studio");
-  refreshJobs();
 }
 
 async function loadMpTopics() {

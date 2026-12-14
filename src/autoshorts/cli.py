@@ -80,9 +80,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
 
+    from autoshorts.dashboard.studio_cli import register_studio_parser
     from autoshorts.media.animation_skills import register_animation_parser
 
     register_animation_parser(subparsers)
+    register_studio_parser(subparsers)
 
     # 1. run command
     run_parser = subparsers.add_parser(
@@ -1085,6 +1087,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _dispatch(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     """Load configuration and run the selected subcommand."""
+    if args.command == "studio":
+        from autoshorts.dashboard.studio_cli import run_studio_command
+
+        return run_studio_command(args)
     if args.command == "animate":
         from autoshorts.media.animation_skills import run_animation_command
 

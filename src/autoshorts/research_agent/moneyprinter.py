@@ -23,6 +23,7 @@ from typing import Any
 from uuid import uuid4
 
 from autoshorts.core.config import Settings
+from autoshorts.core.exceptions import MediaError
 from autoshorts.core.models import (
     ClipCandidate,
     ClipSelection,
@@ -772,13 +773,27 @@ def create_faceless_short_job(
 
     # 2. Script generation
     cfg = getattr(pipe, "config", None)
-    script = generate_faceless_script(
-        niche=req.niche,
-        topic=req.topic,
-        language=req.language,
-        config=cfg,
-        past_topics=past_topics,
-    )
+    body = req.script_body.strip()
+    if body:
+        hook = req.hook_text.strip()
+        full_script = f"{hook}\n\n{body}" if hook and not body.startswith(hook) else body
+        title = req.title.strip() or (req.topic or "Narrated Short")[:100]
+        script = FacelessScriptResult(
+            topic=req.topic or title,
+            hook=hook,
+            full_script=full_script,
+            title=title,
+            description=title,
+            hashtags=req.hashtags.split(),
+        )
+    else:
+        script = generate_faceless_script(
+            niche=req.niche,
+            topic=req.topic,
+            language=req.language,
+            config=cfg,
+            past_topics=past_topics,
+        )
 
     # 3. Record topic history
     if hasattr(state_mgr, "record_topic_history"):
@@ -803,8 +818,14 @@ def create_faceless_short_job(
         rate=SHORTS_EDGE_RATE,
     )
 
+    if not 1 <= audio_duration <= 60:
+        raise MediaError("The narrated script must produce between 1 and 60 seconds of speech.")
+
     # 5. Build base visual cut
-    bg_file, _ = pick_background_asset(category=req.background_category)
+    clean_canvas = req.background_category == "none"
+    bg_file, _ = (
+        (None, None) if clean_canvas else pick_background_asset(category=req.background_category)
+    )
     section_path = work_dir / f"section_{job_id}.mp4"
 
     # Mux background video and voiceover audio
@@ -934,6 +955,7 @@ def create_faceless_short_job(
         style_preset=req.style_preset,
         layout_mode=req.layout_mode,
         custom_tags=script.hashtags,
+        clips_only=clean_canvas,
     )
 
     if hasattr(state_mgr, "save_job"):

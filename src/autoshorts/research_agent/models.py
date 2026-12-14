@@ -176,6 +176,10 @@ class FacelessShortRequest(BaseModel):
     topic: str | None = Field(
         default=None, description="Optional custom topic or prompt; auto-generated if omitted"
     )
+    script_body: str = Field(default="", max_length=6000)
+    hook_text: str = Field(default="", max_length=500)
+    title: str = Field(default="", max_length=100)
+    hashtags: str = Field(default="", max_length=1000)
     language: str = Field(default="en", description="Language code: en, es, hi, de, fr, pt, ja")
     voice: str = Field(
         default="en-US-ChristopherNeural", description="Microsoft Edge Neural TTS voice ID"

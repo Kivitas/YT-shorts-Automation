@@ -36,6 +36,7 @@ from autoshorts.dashboard._shared import (
 )
 from autoshorts.dashboard.routes.analytics import register_analytics
 from autoshorts.dashboard.routes.animations import register_animations
+from autoshorts.dashboard.routes.batch_publish import register_batch_publish
 from autoshorts.dashboard.routes.campaigns import register_campaigns
 from autoshorts.dashboard.routes.jobs import register_jobs
 from autoshorts.dashboard.routes.longform import register_longform
@@ -43,6 +44,7 @@ from autoshorts.dashboard.routes.publishing import register_publishing
 from autoshorts.dashboard.routes.research import register_research
 from autoshorts.dashboard.routes.scheduler import register_scheduler
 from autoshorts.dashboard.routes.settings import register_settings
+from autoshorts.dashboard.routes.studio_assist import register_studio_assist
 from autoshorts.dashboard.routes.system import register_system
 from autoshorts.dashboard.wojak_resources_api import router as wojak_resources_router
 from autoshorts.pipeline import ShortsPipeline
@@ -318,6 +320,10 @@ def create_app(
     # Per-area routers, registered after every helper above is defined.
     register_campaigns(app, campaigns=campaigns)
     register_animations(app, cfg=cfg, pipe=pipe, campaigns=campaigns)
+    register_studio_assist(app, cfg=cfg, pipe=pipe)
+    register_batch_publish(
+        app, cfg=cfg, pipe=pipe, state_mgr=state_mgr, resolve_work_dir=_resolve_job_work_dir
+    )
     register_jobs(
         app,
         _get_job_words_list=_get_job_words_list,

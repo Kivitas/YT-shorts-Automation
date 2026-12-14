@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from autoshorts.brain.orchestrator import PreflightCredentialError
 from autoshorts.core.config import Settings
+from autoshorts.core.exceptions import MediaError
 from autoshorts.core.settings_manager import (
     check_llm_provider_configured,
     is_youtube_api_configured,
@@ -400,7 +401,7 @@ def register_research(
         from unittest.mock import Mock
 
         is_mock_llm = hasattr(pipe, "llm_provider") and isinstance(pipe.llm_provider, Mock)
-        if not is_mock_llm:
+        if not is_mock_llm and not req.script_body.strip():
             is_cfg, missing_key, err_msg = check_llm_provider_configured(active_cfg)
             if not is_cfg:
                 return {
@@ -419,7 +420,10 @@ def register_research(
                 "message": "Faceless Short generation task running in background.",
             }
 
-        job_data = await asyncio.to_thread(create_faceless_short_job, req, pipe, state_mgr)
+        try:
+            job_data = await asyncio.to_thread(create_faceless_short_job, req, pipe, state_mgr)
+        except MediaError as exc:
+            raise HTTPException(422, str(exc)) from exc
         return {
             "success": True,
             "api_configured": True,
