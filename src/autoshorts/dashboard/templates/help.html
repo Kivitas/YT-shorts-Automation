@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Help | AutoShorts</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="help-page">
+  <header class="app-header">
+    <a class="help-brand" href="/">AutoShorts</a>
+    <a class="btn btn-secondary btn-sm" href="/">Back to Studio</a>
+  </header>
+  <main class="help-main">
+    <header class="help-intro">
+      <h1>Help</h1>
+      <p>Choose a video workflow, connect your tools, and finish your Short on YouTube.</p>
+    </header>
+    <nav class="help-nav" aria-label="Help topics">
+      <a href="#video-types">Video types</a>
+      <a href="#editing">Editing</a>
+      <a href="#api-setup">API setup</a>
+      <a href="#collaborators">Campaigns and collaborators</a>
+      <a href="#youtube-music">YouTube music</a>
+      <a href="#publishing">Publishing and troubleshooting</a>
+    </nav>
+
+    <section class="card help-card" id="video-types" aria-labelledby="help-video-types">
+      <h2 id="help-video-types">Choose what to make</h2>
+      <div class="help-options">
+        <article>
+          <h3>Clip a video into Shorts</h3>
+          <p>In <a href="/?view=studio">Shorts Studio</a>, paste a YouTube link or attach an authorized video file. Choose a clip count, turn on <strong>Clip only</strong> to keep the picture from your source, then generate and review your clips. A Frame.io share works by attaching the authorized downloaded video.</p>
+        </article>
+        <article>
+          <h3>Animate a story</h3>
+          <p>Open <strong>Make a Short from a story</strong> under Source. Enter a story and choose one to three scenes. Let the configured AI provider choose a style, or start with a command such as <code>/low-poly A dog waits at a station and spots its owner</code>. Preview the finished MP4, then use it as the source for a Short.</p>
+          <details>
+            <summary>Animation slash commands</summary>
+            <p>The story API supports <code>/anthropic</code>, <code>/breakdown</code>, <code>/dan-koe</code>, <code>/graph</code>, <code>/kurzgesagt</code>, <code>/low-poly</code>, <code>/map-route</code>, <code>/minecraft</code>, <code>/minimalistic-graphics</code>, <code>/ps2</code>, <code>/roblox</code>, <code>/sims</code>, and <code>/vox</code>. Give <code>/graph</code> the numbers you want plotted and <code>/map-route</code> the route you want shown.</p>
+            <p>From the AutoShorts repository, run <code>python run.py animate setup</code> once to install the rendering kit. Use Claude Code for the voiceover and custom shots in <code>/stick-figure</code>, <code>/zach-d-films</code>, and its alias <code>/zach-3d-films</code>. Those projects may need <code>python run.py animate setup --voice</code>. <a href="https://github.com/Kivitas/YT-shorts-Automation/blob/main/docs/animation-skills.md">Animation setup and command reference</a></p>
+          </details>
+        </article>
+        <article>
+          <h3>Narrated story Short</h3>
+          <p>In <strong>Shorts Studio → Other creation tools</strong>, choose <strong>Narrated story Short</strong>. Pick a mood, enter an optional topic, select API or local voice, then choose <strong>Generate story draft</strong>.</p>
+        </article>
+        <article>
+          <h3>Faceless AI Short</h3>
+          <p>Open <a href="/?view=moneyprinter">Faceless AI Studio</a>, choose a topic or enter a script, select a voice and visuals, and render. Use the script controls to revise the narration before generating.</p>
+        </article>
+        <article>
+          <h3>Long-form video</h3>
+          <p>In <strong>Other creation tools</strong>, open <strong>Long-form Studio Builder</strong>. Pick a topic or a source link, choose a genre and duration, and generate. The dashboard offers parody, history, science, comparison, finance, and self-improvement.</p>
+        </article>
+        <article>
+          <h3>Country meme, Types Of, or Wojak</h3>
+          <p>For country memes or Types Of animations, open the matching tool under <strong>Other creation tools</strong>, then choose the mode, topic, and visual settings. In <a href="/?view=wojak">Wojak Studio</a>, enter a premise, review the scene sequence and cultural cards, and render the selected aspect ratio.</p>
+        </article>
+      </div>
+      <p>Use <a href="/?view=research">Viral Research</a> to find source ideas, and <a href="/?view=analytics">Analytics</a> to inspect performance after publishing.</p>
+    </section>
+
+    <section class="card help-card" id="editing" aria-labelledby="help-editing">
+      <h2 id="help-editing">Edit and review a Short</h2>
+      <ol>
+        <li>In <strong>Source</strong>, choose an editing profile or set your own framing. Use <strong>Clip only</strong> with center crop or source blur for a source-only edit. The advanced layout controls also support split and camera layouts.</li>
+        <li>In <strong>Review</strong>, play the clip and open the editor. Adjust trim points, captions, crop focus, title, description, hashtags, and spacing. Use the phone preview and safe-area overlay to check text placement.</li>
+        <li>Choose <strong>Audio cleanup</strong> for steady hum when needed. Use the render choices to select FFmpeg, Remotion, or Raea. FFmpeg handles the standard render, Remotion can animate the caption overlay, and Raea uses its installed renderer.</li>
+        <li>Save the edits and rerender when the preview needs updating. Check the refreshed video and audio before opening <strong>Publish</strong>.</li>
+      </ol>
+      <details>
+        <summary>Advanced editing options</summary>
+        <ul>
+          <li><strong>Layout</strong> offers 50/50 and 70/30 splits, blurred background, 9:16 center crop, picture-in-picture, and streamer camera over the source gameplay. With Clip only, use the source-based crop or blur.</li>
+          <li><strong>Caption presets</strong> include Neon Pop, Alex Hormozi, MrBeast Pop, Pill Box, Clean Minimalist, Cyberpunk, Cinematic, and Rapid Kinetic. Adjust placement, casing, and emoji options in the editor.</li>
+          <li><strong>Pacing and branding</strong> control silence cuts, emphasis, progress bar, hook banner, color, and watermark. Use the preview to see how those choices work together.</li>
+          <li><strong>Multi-Method Batch</strong> offers a single method, round robin to alternate methods across clips, and variants to render a clip with multiple methods for comparison.</li>
+        </ul>
+      </details>
+      <p><a href="/?settings=style">Open Subtitles &amp; Pacing settings</a></p>
+    </section>
+
+    <section class="card help-card" id="api-setup" aria-labelledby="help-api">
+      <h2 id="help-api">Configure APIs and models</h2>
+      <h3>AI for stories, scripts, and edit planning</h3>
+      <ol>
+        <li>In <a href="/?settings=ai">Settings → AI Providers &amp; Keys</a>, choose <strong>Gemini</strong>, <strong>OpenRouter</strong>, or <strong>Local GGUF</strong>.</li>
+        <li>For Gemini or OpenRouter, paste the matching key, run <strong>Test &amp; Fetch Models</strong>, and pick an available model. For Local GGUF, point the local model setting to your installed GGUF file.</li>
+        <li>Save settings. If a cloud provider is selected, story briefs and other model inputs are sent to that provider.</li>
+      </ol>
+      <p>EachLabs is optional for supported music and audio generation. Pexels and Pixabay keys are optional for stock media. Add them in the same settings tab if you use those modes.</p>
+      <p><a href="https://aistudio.google.com/apikey">Get a Gemini key</a> · <a href="https://openrouter.ai/keys">Get an OpenRouter key</a></p>
+
+      <h3>YouTube upload, scheduling, and public queries</h3>
+      <ol>
+        <li>In Google Cloud, select a project and enable <strong>YouTube Data API v3</strong>. Set up the OAuth consent screen and create an OAuth client ID with application type <strong>Desktop app</strong>. If Google asks for a test user, add the Google account that manages the channel.</li>
+        <li>Download the client JSON. Open <a href="/?settings=youtube">Settings → YouTube API &amp; Upload</a>, upload it under <strong>Client Secret File</strong>, and choose <strong>Authorize YouTube Account</strong>. Select the intended channel and check that the token status is authorized.</li>
+        <li>Set the default upload mode and privacy. Choose <strong>YouTube Data API</strong> for API uploads. Use <strong>Edge Sign-In</strong> if you are using the supported Studio browser workflow, or choose <strong>Local Export</strong> to keep the file on disk.</li>
+      </ol>
+      <p>OAuth authorizes account actions such as uploads. The optional <strong>YouTube Data API Key</strong> is for public queries. Keep API keys, OAuth JSON, and tokens private. If permission expires, use <strong>Re-Approve YouTube OAuth</strong>.</p>
+      <p><a href="https://developers.google.com/youtube/v3/getting-started">Set up YouTube Data API v3</a> · <a href="https://developers.google.com/identity/protocols/oauth2/native-app">Desktop OAuth setup</a></p>
+    </section>
+
+    <section class="card help-card" id="collaborators" aria-labelledby="help-collaborators">
+      <h2 id="help-collaborators">Set up campaigns and collaborators</h2>
+      <ol>
+        <li>Under Source, choose <strong>New campaign</strong>. Save the provider, brief, approved sources or time ranges, required <code>@mentions</code> and hashtags, and the disclosure method. To track a Vyro brief, choose Vyro as the campaign provider and save the external reference if available.</li>
+        <li>Add collaborators with their names, roles, and YouTube handles or channel IDs. Select the campaign before generating. To change the list for one job, use <strong>Publishing preferences → Override campaign collaborators for these clips</strong> or edit the reviewed clip.</li>
+        <li>If the video needs native invitations, select <strong>Invite collaborators in YouTube Studio</strong>. In Studio’s video details, look under <strong>Show more → Collaboration → Invite a collaborator</strong>. Select each intended channel and have them accept their invitation.</li>
+        <li>Return to the clip’s <strong>Publish</strong> step and record the invite status and final Short URL after finishing in YouTube. Keep any required mentions, hashtags, and paid-promotion disclosure in the final post.</li>
+      </ol>
+      <p>A campaign mention identifies an account in the post text. A native collaborator invite is a separate action. Check the rules in the actual campaign brief. <a href="https://support.google.com/youtube/answer/16554898?hl=en">YouTube collaborator instructions</a></p>
+    </section>
+
+    <section class="card help-card" id="youtube-music" aria-labelledby="help-youtube-music">
+      <h2 id="help-youtube-music">Add a YouTube Shorts track before publishing</h2>
+      <ol>
+        <li>In AutoShorts, open <strong>Publishing preferences → YouTube sound</strong>. Pick <strong>Recommend current tracks</strong> and optionally choose a chart market, or select <strong>Choose a track manually</strong> and enter the track name or native YouTube sound link. If recommendations are empty, choose a track in YouTube or add a chart observation in Publish.</li>
+        <li>Review the clip and open <strong>Publish → Finish in YouTube</strong>. Download the MP4 and copy the prepared posting details. The public upload API supports the video upload itself. YouTube’s Shorts editor applies the library track and its mix.</li>
+        <li>In the <strong>YouTube mobile app</strong>, tap <strong>Create → Short</strong>, import the MP4, then tap <strong>Add sound</strong>. Search for the suggested title and artist or start from its sound page with <strong>Use this sound</strong>. Confirm the version and available excerpt.</li>
+        <li>In the editor’s <strong>Volume</strong> controls, keep original speech clear and lower the added music. If the editor allows it, use a very low level around 1–2% for a subtle mix. Preview the clip and check the sound attribution.</li>
+        <li>Apply the prepared title, campaign tags, and disclosure. If the same clip also needs native invitations, check the collaboration controls available for that Short in YouTube Studio. Finish one upload, then return to AutoShorts and record the sound, invites, and final URL.</li>
+      </ol>
+      <p>For a regular API upload, select <strong>No added sound</strong> if the clip can publish without a native library track. Viral Research’s BGM downloader is a separate source of render-time background music.</p>
+      <details>
+        <summary>Where track recommendations come from</summary>
+        <p>Use chart observations for your selected market. If you have independently verified the publisher of the supported global Shorts playlist, configure <code>YOUTUBE_SHORTS_CHART_OWNER</code> and <code>YOUTUBE_API_KEY</code> in the app environment to enable the optional playlist source.</p>
+      </details>
+      <p><a href="https://support.google.com/youtube/answer/10059070?hl=en">Create a Short</a> · <a href="https://support.google.com/youtube/answer/13380879?hl=en">Edit sound and volume</a> · <a href="https://support.google.com/youtube/answer/9014376?hl=en">YouTube Shorts charts</a></p>
+    </section>
+
+    <section class="card help-card" id="publishing" aria-labelledby="help-publishing">
+      <h2 id="help-publishing">Publish and troubleshoot</h2>
+      <dl class="help-definitions">
+        <dt>Upload now</dt><dd>Send an approved clip to the selected channel when its publishing requirements are complete. Check the channel and privacy first.</dd>
+        <dt>Schedule</dt><dd>Choose a publish time on the reviewed clip. Keep AutoShorts running if the Local Scheduler is responsible for sending the upload. YouTube server-side scheduling is a separate option in Settings.</dd>
+        <dt>Export or Finish in YouTube</dt><dd>Use Export to save the MP4. Use Finish in YouTube when a native sound or collaborator step is pending, then record the final URL in Publish.</dd>
+        <dt>Render or OAuth failed</dt><dd>Open the job’s stage details and review the reported error. For animation setup failures, run <code>python run.py animate setup</code>. For an expired upload token, re-approve OAuth in Settings. For an uncertain upload, check the target channel before retrying.</dd>
+        <dt>Wrong framing, captions, or sound</dt><dd>Check the reviewed render, edit the affected settings, and rerender before publishing. Use the native Shorts editor to change the library track or its volume.</dd>
+      </dl>
+      <p><a href="/?view=studio">Open Shorts Studio</a> · <a href="/docs">Open the local API reference</a></p>
+    </section>
+  </main>
+</body>
+</html>

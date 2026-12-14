@@ -504,6 +504,11 @@ function initMainViewTabs() {
       if (targetView) switchMainView(targetView);
     });
   });
+  const params = new URLSearchParams(location.search);
+  const linkedView = `view-${params.get("view")}`;
+  if ([...tabs].some(tab => tab.dataset.view === linkedView)) switchMainView(linkedView);
+  const settings = params.get("settings");
+  if (["youtube", "ai", "style", "storage"].includes(settings)) openSettingsModal(settings);
 }
 
 function switchMainView(viewId) {

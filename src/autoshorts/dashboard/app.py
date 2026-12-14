@@ -171,6 +171,12 @@ def create_app(
             "<html><body><h1>AutoShorts Dashboard</h1><p>Templates not found. Use API endpoints.</p></body></html>"
         )
 
+    @app.get("/help", response_class=HTMLResponse, include_in_schema=False)
+    async def help_page(request: Request) -> HTMLResponse:
+        if templates is None or not (TEMPLATES_DIR / "help.html").is_file():
+            return HTMLResponse("<h1>Help is unavailable.</h1>", status_code=404)
+        return templates.TemplateResponse(request=request, name="help.html")
+
     # -------------------------------------------------------------------------
     # Video Streaming & Download API
     # -------------------------------------------------------------------------

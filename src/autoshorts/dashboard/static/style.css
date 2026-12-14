@@ -1,5 +1,132 @@
 /* AutoShorts Dark Theme CSS (v1.0 Overhaul) */
 
+.help-page .app-header a,
+.header-right a[href="/help"] {
+  text-decoration: none;
+}
+
+.help-brand {
+  color: var(--text-main);
+  font-size: 1.15rem;
+  font-weight: 750;
+}
+
+.help-main {
+  width: min(1120px, calc(100% - 2rem));
+  margin: 0 auto;
+  padding: clamp(1.75rem, 5vw, 3.75rem) 0 4rem;
+}
+
+.help-intro h1 {
+  font-size: clamp(2.35rem, 6vw, 3.9rem);
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+}
+
+.help-intro p {
+  margin-top: 0.6rem;
+  color: var(--text-muted);
+}
+
+.help-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin: 1.35rem 0 1.6rem;
+}
+
+.help-nav a {
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: var(--text-main);
+  text-decoration: none;
+}
+
+.help-nav a:hover {
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
+.help-main :is(a, summary):focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 3px;
+}
+
+.help-main .help-card {
+  margin-bottom: 1rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+  scroll-margin-top: 1rem;
+}
+
+.help-card h2 {
+  margin-bottom: 0.75rem;
+  font-size: clamp(1.2rem, 3vw, 1.55rem);
+}
+
+.help-card h3,
+.help-card dt {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.help-card h3:not(:first-child) {
+  margin-top: 1.1rem;
+}
+
+.help-card :is(p, ol, ul, dl, details) {
+  margin: 0.55rem 0;
+}
+
+.help-card p,
+.help-card li,
+.help-card dd {
+  color: #b6c3d3;
+}
+
+.help-card a {
+  color: var(--accent-blue);
+  text-underline-offset: 0.16em;
+}
+
+.help-card :is(ol, ul) {
+  padding-left: 1.35rem;
+}
+
+.help-card li + li,
+.help-card dd + dt {
+  margin-top: 0.55rem;
+}
+
+.help-card code {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 0.3rem;
+  padding: 0.05rem 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.help-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 0.65rem;
+}
+
+.help-options article {
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.help-card summary {
+  cursor: pointer;
+  color: var(--accent-blue);
+}
+
 :root {
   --bg-primary: #0e1117;
   --bg-card: #161b22;
