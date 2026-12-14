@@ -35,6 +35,7 @@ from autoshorts.dashboard._shared import (
     scheduler_worker,
 )
 from autoshorts.dashboard.routes.analytics import register_analytics
+from autoshorts.dashboard.routes.animations import register_animations
 from autoshorts.dashboard.routes.campaigns import register_campaigns
 from autoshorts.dashboard.routes.jobs import register_jobs
 from autoshorts.dashboard.routes.longform import register_longform
@@ -310,6 +311,7 @@ def create_app(
 
     # Per-area routers, registered after every helper above is defined.
     register_campaigns(app, campaigns=campaigns)
+    register_animations(app, cfg=cfg, pipe=pipe, campaigns=campaigns)
     register_jobs(
         app,
         _get_job_words_list=_get_job_words_list,

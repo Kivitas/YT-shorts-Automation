@@ -256,6 +256,23 @@
                 <textarea id="links-input" rows="3" placeholder="https://youtu.be/…" aria-describedby="shorts-link-help"></textarea>
                 <small id="shorts-link-help">Use one authorized YouTube link per line, or choose an approved campaign source below.</small>
               </div>
+              <details class="shorts-disclosure">
+                <summary>Make a Short from a story</summary>
+                <div class="control-group">
+                  <label for="shorts-animation-story">Story or slash command and story</label>
+                  <textarea id="shorts-animation-story" rows="4" maxlength="6000" placeholder="/low-poly A dog waits at the station, spots its owner, and runs home."></textarea>
+                  <small id="shorts-animation-commands"></small>
+                </div>
+                <div class="shorts-input-row">
+                  <div class="control-group">
+                    <label for="shorts-animation-scenes">Scenes</label>
+                    <select id="shorts-animation-scenes"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option></select>
+                  </div>
+                  <button type="button" id="shorts-generate-animation" class="btn btn-secondary btn-sm">Generate animation</button>
+                  <a id="shorts-animation-preview" target="_blank" rel="noopener" hidden>Preview animation</a>
+                </div>
+                <small id="shorts-animation-status" role="status" aria-live="polite"></small>
+              </details>
               <div class="shorts-input-row">
                 <div class="control-group">
                   <label for="shorts-campaign-select">Campaign</label>

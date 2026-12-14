@@ -13,6 +13,21 @@ Open Claude Code from the AutoShorts checkout. Type a project slash command foll
 
 There is also a local Claude Code plugin with namespaced commands such as `/animation-skills:graph`. Start it with `claude --plugin-dir ./third_party/claude-animation-skills` if you prefer the namespaced commands.
 
+## Turn a story into a video in Shorts Studio
+
+Open **Source → Make a Short from a story**. Enter a story and choose how many scenes to render. Add a slash command at the start to pick a style, or let your configured model choose a template. AutoShorts turns the story into scene specs, renders each scene with the selected command, and joins the results. Preview the video or use it as the source for a standalone Short. In campaign mode, save the rendered video and attach it to the approved campaign source.
+
+The API uses the 13 bundled template commands. Scripted explainers such as `/stick-figure` use the Claude Code workflow below to build custom shots and voiceover.
+
+`GET /api/animations/commands` lists the API styles. `POST /api/animations/story` starts a job using the configured AutoShorts model. Poll `GET /api/animations/{id}` for `queued`, `planning`, `rendering`, `ready`, or `failed`. A ready result includes a `video_url` for preview and a `media.id` that can be used as `media_id` at `/api/jobs/submit`.
+
+```json
+{
+  "story": "/low-poly A dog waits at a station, sees its owner, and runs home.",
+  "scenes": 3
+}
+```
+
 ## Render from AutoShorts
 
 Use a checkout with FFmpeg, ffprobe, Node.js and Python available. The setup command uses the upstream kit installer. Voice setup is optional and downloads the offline speech models. See the upstream platform notes for voice and browser setup on Windows. The Python CLI accepts the same slash names for rendering prepared inputs.

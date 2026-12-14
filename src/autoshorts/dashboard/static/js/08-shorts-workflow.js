@@ -293,6 +293,45 @@ async function attachShortsSource() {
   }
 }
 
+async function generateShortsAnimation() {
+  const story = shortsValue("shorts-animation-story");
+  const status = "shorts-animation-status";
+  if (!story) return shortsStatus(status, "Enter a story or slash command and story.", true);
+  const button = shortsElement("shorts-generate-animation");
+  const preview = shortsElement("shorts-animation-preview");
+  const sourceAtStart = shortsAttachedMedia;
+  const campaignAtStart = selectedShortsCampaign();
+  button.disabled = true;
+  preview.hidden = true;
+  shortsStatus(status, "Starting animation…");
+  try {
+    let job = await shortsRequest("/api/animations/story", "POST", {
+      story,
+      scenes: Number(shortsValue("shorts-animation-scenes")),
+    });
+    const url = `/api/animations/${encodeURIComponent(job.id)}`;
+    while (job.status !== "ready" && job.status !== "failed") {
+      shortsStatus(status, job.status === "rendering" ? "Rendering scenes…" : "Planning scenes with your model…");
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      job = await shortsRequest(url);
+    }
+    if (job.status === "failed") throw new Error(job.error || "The animation could not be completed.");
+    preview.href = `${url}/video`;
+    preview.hidden = false;
+    if (!campaignAtStart && !selectedShortsCampaign() && shortsAttachedMedia === sourceAtStart) {
+      shortsAttachedMedia = job.media;
+      shortsUpdateSource();
+      shortsStatus(status, "Animation attached. Generate a Short to review and edit it.");
+    } else {
+      shortsStatus(status, "Animation ready. Open the preview to save it for your campaign or another edit.");
+    }
+  } catch (error) {
+    shortsStatus(status, error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function removeShortsSource() {
   shortsAttachedMedia = null;
   shortsElement("shorts-source-file").value = "";
@@ -885,6 +924,7 @@ function initShortsWorkflow() {
     "shorts-override-collab": ["change", shortsSyncSourceOptions],
     "shorts-sound-mode": ["change", shortsSyncSourceOptions],
     "shorts-attach-source": ["click", attachShortsSource],
+    "shorts-generate-animation": ["click", generateShortsAnimation],
     "shorts-remove-source": ["click", removeShortsSource],
     "shorts-review-edit": ["click", () => openEditJobModal(shortsReviewId)],
     "shorts-review-publish": ["click", () => openShortsPublish(shortsReviewId)],
@@ -900,6 +940,11 @@ function initShortsWorkflow() {
   selectCaptionPreset("minimal");
   shortsToggleClipOnly();
   loadShortsCampaigns().catch(error => showToast(`Campaigns could not load: ${error.message}`, "error"));
+  shortsRequest("/api/animations/commands").then(({ commands }) => {
+    shortsElement("shorts-animation-commands").textContent = commands.join(" · ");
+  }).catch(() => {
+    shortsElement("shorts-animation-commands").textContent = "Use /low-poly, /vox, or another supported template command.";
+  });
 }
 
 document.addEventListener("DOMContentLoaded", initShortsWorkflow);
