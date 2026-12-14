@@ -13,15 +13,19 @@ from autoshorts.dashboard.routes.studio_assist import register_studio_assist
 from autoshorts.dashboard.studio_cli import _execute
 from autoshorts.research_agent import moneyprinter
 from autoshorts.research_agent.models import FacelessShortRequest
+from autoshorts.uploader.local_exporter import LocalExportUploader
 
 
 def test_bulk_dispatch_scopes_count_and_handoff(tmp_path):
+    rendered = tmp_path / "video.mp4"
+    rendered.touch()
+
     def make_job(identifier, **kwargs):
         return Job(
             id=identifier,
             source_url="https://youtu.be/dQw4w9WgXcQ",
             status=JobStatus.READY_FOR_REVIEW,
-            rendered_video_path="video.mp4",
+            rendered_video_path=str(rendered),
             **kwargs,
         )
 
@@ -74,6 +78,13 @@ def test_bulk_dispatch_scopes_count_and_handoff(tmp_path):
         assert [item["job_id"] for item in status["results"]] == ["video"]
         pipe._run_schedule_upload.assert_called_once_with(video)
         pipe.scheduler.upload_now.assert_called_with("video")
+
+        pipe.scheduler.uploader = LocalExportUploader()
+        assert client.get(path, params={"scope": "videos"}).json() == {
+            "eligible": 0,
+            "held": 1,
+            "scope": "videos",
+        }
 
 
 def test_chat_only_calls_the_configured_provider():

@@ -585,7 +585,13 @@ async function pushShortsBatch(all) {
       batch = await shortsRequest(url);
     }
     const sent = batch.results.filter(item => item.status === "dispatched").length;
-    shortsStatus(status, `${sent} of ${batch.requested} dispatched.${batch.error ? ` ${batch.error}` : ""}`, Boolean(batch.error));
+    const exports = batch.results.filter(item => item.status === "exported").length;
+    const skipped = batch.results.filter(item => item.status === "skipped").length;
+    const details = [`${sent} of ${batch.requested} dispatched.`];
+    if (exports) details.push(`${exports} exported locally.`);
+    if (skipped) details.push(`${skipped} skipped.`);
+    if (batch.error) details.push(batch.error);
+    shortsStatus(status, details.join(" "), Boolean(batch.error));
     await Promise.allSettled([refreshShortsBatch(), refreshJobs(), refreshSchedulerSlots()]);
   } catch (error) {
     shortsStatus(status, error.message, true);

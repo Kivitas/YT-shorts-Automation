@@ -14,7 +14,8 @@ from autoshorts.core.exceptions import AutoShortsError
 from autoshorts.core.job_lock import JobLockedError, job_lock
 from autoshorts.core.models import Job, JobStatus
 from autoshorts.dashboard._shared import logger
-from autoshorts.uploader.handoff import automatic_upload_blocker
+from autoshorts.uploader.handoff import approved_video, automatic_upload_blocker
+from autoshorts.uploader.local_exporter import LocalExportUploader
 
 Scope = Literal["shorts", "videos", "all"]
 ELIGIBLE_STATES = {JobStatus.READY_FOR_REVIEW, JobStatus.SCHEDULED}
@@ -36,9 +37,16 @@ def register_batch_publish(
         mode = getattr(getattr(getattr(pipe, "config", cfg), "upload", None), "mode", None)
         if (job.upload_mode or mode) not in ("api", "youtube", "studio"):
             return "Choose a YouTube upload mode."
-        if not job.rendered_video_path:
+        if job.upload_mode not in ("api", "studio") and isinstance(
+            pipe.scheduler.uploader, LocalExportUploader
+        ):
+            return "Connect a YouTube uploader in Settings."
+        reason = automatic_upload_blocker(job, default_upload_mode=mode)
+        if reason:
+            return reason
+        if approved_video(job) is None:
             return "Render the clip before publishing."
-        return automatic_upload_blocker(job, default_upload_mode=mode)
+        return None
 
     def candidates(scope: Scope) -> tuple[list[Job], int]:
         slots = state_mgr.get_pending_scheduled_slots()
