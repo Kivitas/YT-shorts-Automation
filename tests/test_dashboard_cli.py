@@ -227,6 +227,54 @@ def test_dashboard_video_streaming_404_when_missing(dashboard_client: dict[str, 
     assert res.status_code == 404
 
 
+def test_dashboard_video_ranges_and_missing_preview_fallback(dashboard_client, tmp_path):
+    client = dashboard_client["client"]
+    master = tmp_path / "video.mp4"
+    master.write_bytes(b"0123456789")
+    job = Job(
+        id="clip-with-master",
+        source_url="https://youtu.be/dQw4w9WgXcQ",
+        preview_video_path=str(tmp_path / "missing.mp4"),
+        rendered_video_path=str(master),
+    )
+    dashboard_client["state_mgr"].save_job(job)
+
+    preview = client.get(f"/api/video/{job.id}/preview", headers={"Range": "bytes=-3"})
+    assert preview.status_code == 206
+    assert preview.headers["content-range"] == "bytes 7-9/10"
+    assert preview.content == b"789"
+
+    url = f"/api/video/{job.id}/master"
+    download = client.get(url, headers={"Range": "bytes=4-"})
+    assert download.status_code == 206
+    assert download.content == b"456789"
+    assert download.headers["content-disposition"] == f'attachment; filename="{job.id}_master.mp4"'
+
+    invalid = client.get(url, headers={"Range": "bytes=12-13"})
+    assert invalid.status_code == 416
+
+
+def test_wojak_stream_respects_the_requested_run(dashboard_client, tmp_path, monkeypatch):
+    from autoshorts.core import paths
+
+    work = tmp_path / "work"
+    output = tmp_path / "output"
+    run = work / "wojak_run"
+    run.mkdir(parents=True)
+    output.mkdir()
+    (run / "video.mp4").write_bytes(b"rendered")
+    monkeypatch.setattr(paths, "get_work_dir", lambda: work)
+    monkeypatch.setattr(paths, "get_output_dir", lambda: output)
+    client = dashboard_client["client"]
+    url = "/api/wojak/stream/video.mp4"
+
+    matching = client.get(url, params={"dir": "wojak_run"}, headers={"Range": "bytes=0-2"})
+    assert matching.status_code == 206
+    assert matching.content == b"ren"
+    assert client.get(url, params={"dir": "other_run"}).status_code == 404
+    assert client.get(url).content == b"rendered"
+
+
 def test_dashboard_upload_now_endpoint(dashboard_client: dict[str, Any]):
     """Verify POST /api/jobs/{id}/upload-now triggers immediate upload."""
     client: TestClient = dashboard_client["client"]

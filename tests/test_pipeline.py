@@ -26,6 +26,11 @@ from autoshorts.quota.quota_tracker import QuotaTracker
 from autoshorts.transcript.fetcher import NO_CAPTIONS, TranscriptSegment
 
 
+def _write_stub_master(*, output_path: Path, **_) -> Path:
+    output_path.write_bytes(b"stub rendered video")
+    return output_path
+
+
 @pytest.fixture(autouse=True)
 def _skip_decode_check_for_stub_renders(monkeypatch):
     """These tests stub the compositor with placeholder bytes, so the real decode check
@@ -403,7 +408,7 @@ def test_pipeline_manual_review_mode(test_env: dict[str, Any], monkeypatch: pyte
     )
 
     mock_compositor = MagicMock()
-    mock_compositor.compose.return_value = output_dir / "master.mp4"
+    mock_compositor.compose.side_effect = _write_stub_master
     mock_compositor.generate_preview.return_value = output_dir / "preview.mp4"
 
     pipeline = ShortsPipeline(
@@ -475,7 +480,7 @@ def test_pipeline_failure_and_resume(test_env: dict[str, Any], monkeypatch: pyte
         return p
 
     mock_downloader.download_section.side_effect = fake_download_section_ok
-    mock_compositor.compose.return_value = output_dir / "master.mp4"
+    mock_compositor.compose.side_effect = _write_stub_master
 
     resumed_job = pipeline.retry_job("job_fail_test")
     assert resumed_job.status == JobStatus.READY_FOR_REVIEW
@@ -515,7 +520,7 @@ def test_pipeline_batch_processing(test_env: dict[str, Any], monkeypatch: pytest
     )
 
     mock_compositor = MagicMock()
-    mock_compositor.compose.side_effect = lambda job_id, **kw: output_dir / f"{job_id}_master.mp4"
+    mock_compositor.compose.side_effect = _write_stub_master
 
     pipeline = ShortsPipeline(
         state_manager=state_mgr,
@@ -1193,8 +1198,6 @@ def test_pipeline_rerender_job_robust_from_multiple_states(
     """Verify rerender_job succeeds robustly from READY_FOR_REVIEW, SCHEDULED, COMPLETED, and FAILED states."""
     state_mgr = test_env["state_mgr"]
     work_dir = test_env["work_dir"]
-    output_dir = test_env["output_dir"]
-
     job_id = "job_robust_rerender"
     job_work = work_dir / job_id
     job_work.mkdir(parents=True, exist_ok=True)
@@ -1205,7 +1208,7 @@ def test_pipeline_rerender_job_robust_from_multiple_states(
     sel = ClipSelection(candidate=cand, clip_index=0, hook_text="Hook", title="Title")
 
     mock_compositor = MagicMock()
-    mock_compositor.compose.return_value = output_dir / f"{job_id}_master.mp4"
+    mock_compositor.compose.side_effect = _write_stub_master
 
     pipeline = ShortsPipeline(state_manager=state_mgr, compositor=mock_compositor)
 

@@ -8,9 +8,11 @@ import math
 import re
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 import wave
+from collections import deque
 from collections.abc import Sequence
 from pathlib import Path
 from uuid import uuid4
@@ -397,35 +399,40 @@ def _encode(
         str(out_path),
     ]  # fmt: skip
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert proc.stdin is not None and proc.stderr is not None
+    stdin, stderr = proc.stdin, proc.stderr
+    assert stdin is not None and stderr is not None
 
     # Frames are written from a worker thread and stderr is drained from another, so this thread
     # can always enforce a deadline: a blocking pipe write (ffmpeg stopped reading) or a full
     # stderr pipe can no longer hang the pipeline thread, and neither can deadlock the other.
     progress = [time.monotonic()]
-    stderr_chunks: list[bytes] = []
+    stderr_chunks: deque[bytes] = deque(maxlen=8)
     writer_errors: list[BaseException] = []
+    pipe_errors: list[Exception] = []
 
     def _drain_stderr() -> None:
         try:
-            stderr_chunks.append(proc.stderr.read())  # type: ignore[union-attr]
+            while chunk := stderr.read(4096):
+                stderr_chunks.append(chunk)
         except (OSError, ValueError):
             pass
 
     def _feed_frames() -> None:
         try:
             for frame in frames:
-                proc.stdin.write(frame)  # type: ignore[union-attr]
+                try:
+                    stdin.write(frame)
+                except (OSError, ValueError) as exc:
+                    pipe_errors.append(exc)
+                    break
                 progress[0] = time.monotonic()
-        except (BrokenPipeError, OSError, ValueError):
-            pass  # ffmpeg exited early; its stderr and exit code explain why
         except BaseException as exc:  # a frame generator error must fail the render
             writer_errors.append(exc)
         finally:
             try:
-                proc.stdin.close()  # type: ignore[union-attr]
-            except (OSError, ValueError):
-                pass
+                stdin.close()
+            except (OSError, ValueError) as exc:
+                pipe_errors.append(exc)
 
     drainer = threading.Thread(target=_drain_stderr, name="longform-ffmpeg-stderr", daemon=True)
     writer = threading.Thread(target=_feed_frames, name="longform-ffmpeg-stdin", daemon=True)
@@ -457,6 +464,14 @@ def _encode(
     if rc != 0:
         Path(out_path).unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg failed: {err[-800:]}")
+    if pipe_errors:
+        Path(out_path).unlink(missing_ok=True)
+        raise RuntimeError(
+            "ffmpeg closed its frame input before the render finished"
+        ) from pipe_errors[0]
+    if not out_path.is_file() or out_path.stat().st_size == 0:
+        out_path.unlink(missing_ok=True)
+        raise RuntimeError("ffmpeg completed without writing a video")
 
 
 def render_longform(
@@ -491,9 +506,7 @@ def render_script(
     out_dir = get_output_dir() / "longform"
     out_dir.mkdir(parents=True, exist_ok=True)
     video_path = out_dir / f"{job_id}.mp4"
-    thumb_path = make_thumbnail(
-        script.title, out_dir / f"{job_id}_thumb.png", genre=script.genre or "auto"
-    )
+    thumb_path = out_dir / f"{job_id}_thumb.png"
 
     music_bed = _find_music_bed()
     try:
@@ -507,7 +520,19 @@ def render_script(
     )
     audio = _loudness_normalise(audio, work_dir)
     scene_key = script.genre or topic
-    _encode(sections, script.title, audio, video_path, scenes_for_topic(scene_key))
+    with tempfile.TemporaryDirectory(prefix=".rendering-", dir=out_dir) as stage_dir:
+        stage = Path(stage_dir)
+        staged_thumb = make_thumbnail(
+            script.title, stage / thumb_path.name, genre=script.genre or "auto"
+        )
+        staged_video = stage / video_path.name
+        _encode(sections, script.title, audio, staged_video, scenes_for_topic(scene_key))
+        staged_thumb.replace(thumb_path)
+        try:
+            staged_video.replace(video_path)
+        except BaseException:
+            thumb_path.unlink(missing_ok=True)
+            raise
     logger.info("Rendered long-form video %s (%.1fs)", video_path, duration)
 
     description = description_for(script)

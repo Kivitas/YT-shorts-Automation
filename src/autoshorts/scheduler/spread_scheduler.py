@@ -231,10 +231,12 @@ class SpreadScheduler(BaseSpreadScheduler):
         # Dispatch the upload slot
         return self._dispatch_slot(next_slot)
 
-    def _dispatch_slot(self, slot: dict[str, Any]) -> UploadResult | None:
+    def _dispatch_slot(
+        self, slot: dict[str, Any], *, require_youtube: bool = False
+    ) -> UploadResult | None:
         """Internal worker method to upload and record results for a slot with transient error resilience."""
         try:
-            return super()._dispatch_slot(slot)
+            return super()._dispatch_slot(slot, require_youtube=require_youtube)
         except Exception as e:
             # Check if this was a transient network or YouTube outage error
             outage_info = classify_network_or_outage_error(e)
@@ -254,10 +256,10 @@ class SpreadScheduler(BaseSpreadScheduler):
             # Non-transient failure: re-raise (base class already set status to FAILED)
             raise
 
-    def upload_now(self, job_id: str) -> UploadResult:
+    def upload_now(self, job_id: str, *, require_youtube: bool = False) -> UploadResult:
         """Force-dispatch a queued upload immediately, respecting outage resilience."""
-        upload_cfg = self.upload_config
-        upload_mode = getattr(upload_cfg, "mode", "api")
+        job = self.state_manager.get_job(job_id)
+        upload_mode = getattr(job, "upload_mode", None) or self._upload_mode()
 
         if upload_mode != "local" and self.check_connectivity:
             connectivity = probe_connectivity()
@@ -270,7 +272,7 @@ class SpreadScheduler(BaseSpreadScheduler):
                     f"Cannot upload now: Network/YouTube outage ({connectivity.status_mode}): {connectivity.message}"
                 )
 
-        result = super().upload_now(job_id)
+        result = super().upload_now(job_id, require_youtube=require_youtube)
         if result is None:
             raise AutoShortsError("Upload was deferred due to transient network outage.")
         return result

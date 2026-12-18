@@ -222,7 +222,7 @@ let _sseBackoffAttempt = 0;
 const MAX_SSE_BACKOFF_MS = 10000;
 
 function scheduleSseReconnect() {
-  if (_sseReconnectTimer) return;
+  if (_sseReconnectTimer !== null) return;
   const delay = Math.min(1000 * Math.pow(1.5, _sseBackoffAttempt), MAX_SSE_BACKOFF_MS);
   _sseBackoffAttempt++;
   _sseReconnectTimer = setTimeout(() => {
@@ -231,15 +231,17 @@ function scheduleSseReconnect() {
   }, delay);
 }
 
-function initLogStream() {
-  const terminal = document.getElementById("log-terminal");
-  const dot = document.getElementById("log-status-dot");
-  const badge = document.getElementById("log-connection-badge");
-
-  if (_sseReconnectTimer) {
+function cancelSseReconnect() {
+  if (_sseReconnectTimer !== null) {
     clearTimeout(_sseReconnectTimer);
     _sseReconnectTimer = null;
   }
+}
+
+function initLogStream() {
+  const dot = document.getElementById("log-status-dot");
+  const badge = document.getElementById("log-connection-badge");
+  cancelSseReconnect();
 
   if (_eventSource) {
     _eventSource.onopen = null;
@@ -251,15 +253,25 @@ function initLogStream() {
     _eventSource = null;
   }
 
+  if (typeof EventSource !== "function") {
+    if (dot) dot.className = "log-dot";
+    if (badge) badge.textContent = "Live logs unavailable";
+    return;
+  }
+
+  let stream;
   try {
-    _eventSource = new EventSource("/api/logs/stream");
+    stream = new EventSource("/api/logs/stream");
+    _eventSource = stream;
   } catch (err) {
     console.debug("Failed to create EventSource:", err);
     scheduleSseReconnect();
     return;
   }
 
-  _eventSource.onopen = () => {
+  stream.onopen = () => {
+    if (stream !== _eventSource) return;
+    cancelSseReconnect();
     _sseBackoffAttempt = 0;
     if (dot) dot.className = "log-dot live";
     if (badge) {
@@ -268,19 +280,21 @@ function initLogStream() {
     }
   };
 
-  _eventSource.onerror = () => {
+  stream.onerror = () => {
+    if (stream !== _eventSource) return;
     if (dot) dot.className = "log-dot";
     if (badge) {
       badge.textContent = "○ Reconnecting...";
       badge.style.color = "var(--accent-yellow)";
     }
     // Safari EventSource can enter CLOSED or error state during sleep or tab backgrounding.
-    if (!_eventSource || _eventSource.readyState === EventSource.CLOSED || _eventSource.readyState === EventSource.CONNECTING) {
+    if (stream.readyState === EventSource.CLOSED || stream.readyState === EventSource.CONNECTING) {
       scheduleSseReconnect();
     }
   };
 
-  _eventSource.onmessage = (event) => {
+  stream.onmessage = (event) => {
+    if (stream !== _eventSource) return;
     try {
       let rawMsg = event.data;
       try {
@@ -341,22 +355,32 @@ async function clearLogConsole() {
 // Stage Inspector Modal
 // -----------------------------------------------------------------------------
 
-async function inspectJobStages(jobId) {
+let stageLookup = null;
+let stageTrigger = null;
+
+async function inspectJobStages(jobId, trigger) {
   const modal = document.getElementById("stage-modal");
   const modalTitle = document.getElementById("stage-modal-title");
   const modalBody = document.getElementById("stage-modal-body");
 
+  stageLookup?.abort();
+  const lookup = new AbortController();
+  stageLookup = lookup;
+  stageTrigger = trigger;
   modalTitle.textContent = `Job #${jobId} Stage Progression`;
   modalBody.innerHTML = '<div class="stage-inspect-loading">Fetching execution stages...</div>';
   modal.style.display = "flex";
+  document.getElementById("stage-modal-dismiss")?.focus();
 
   try {
-    const res = await fetch(`/api/jobs/${jobId}`);
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { signal: lookup.signal });
+    if (lookup.signal.aborted) return;
     if (!res.ok) {
-      modalBody.innerHTML = `<div style="color: var(--accent-red)">Failed to load job #${jobId}.</div>`;
+      modalBody.textContent = `Failed to load job #${jobId}.`;
       return;
     }
     const data = await res.json();
+    if (lookup.signal.aborted) return;
     const job = data.job;
     const stages = data.stages || [];
 
@@ -400,13 +424,28 @@ async function inspectJobStages(jobId) {
       ${stagesTable}
     `;
   } catch (err) {
+    if (lookup.signal.aborted) return;
     modalBody.innerHTML = `<div style="color: var(--accent-red)">Error loading stages: ${escapeHtml(String(err))}</div>`;
+  } finally {
+    if (stageLookup === lookup) stageLookup = null;
   }
 }
 
-function closeStageModal(e) {
+function closeStageModal() {
+  stageLookup?.abort();
   const modal = document.getElementById("stage-modal");
   if (modal) modal.style.display = "none";
+  if (stageTrigger?.isConnected) stageTrigger.focus();
+  stageTrigger = null;
+}
+
+function handleStageModalKeydown(event) {
+  if (event.key !== "Tab") return;
+  const first = document.getElementById("stage-modal-dismiss");
+  const last = document.getElementById("stage-modal-close");
+  if (event.shiftKey ? event.target !== first : event.target !== last) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first).focus();
 }
 
 // -----------------------------------------------------------------------------

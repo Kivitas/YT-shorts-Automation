@@ -424,7 +424,8 @@ def test_compositing_regenerates_missing_subtitles(
         job.subtitles_path = str(ass)
 
     monkeypatch.setattr(env.pipe, "_run_subtitles_stage", fake_subtitles)
-    env.pipe.compositor.compose.return_value = env.out / "stage_subs_master.mp4"
+    env.pipe.compositor.compose.side_effect = lambda output_path, **kwargs: _write(output_path)
+    monkeypatch.setattr("autoshorts.pipeline.count_decode_errors", lambda path: 0)
     job = Job(
         id="stage_subs",
         source_url=SOURCE,

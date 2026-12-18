@@ -296,6 +296,19 @@ class YouTubeApiUploader:
         # Privacy this uploader requested per video ID, so verify() can detect a mismatch.
         self._requested_privacy: dict[str, str] = {}
 
+    def has_local_authorization(self) -> bool:
+        """Check whether a saved credential can be used without opening a browser."""
+        if self._service is not None:
+            return True
+        if not self.token_path.is_file():
+            return False
+        try:
+            _, credentials, *_ = _get_google_libraries()
+            token = credentials.from_authorized_user_file(str(self.token_path))
+        except (AttributeError, ImportError, OSError, TypeError, ValueError):
+            return False
+        return bool(token.valid or token.refresh_token)
+
     def get_service(self) -> Any:
         """Return or lazily initialize the authenticated YouTube service."""
         if self._service is not None:

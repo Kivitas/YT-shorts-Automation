@@ -370,11 +370,80 @@ def test_successful_rerender_swaps_in_new_file_and_reports_final_path(
 def test_failed_attempt_keeps_preexisting_captioned_sibling(request_: RenderRequest) -> None:
     captioned = request_.output_path.with_name("out_captioned.mp4")
     captioned.write_bytes(b"old captioned")
+
+    class FailedOverlay(FakeBackend):
+        def render(self, request: RenderRequest) -> RenderResult:
+            request.output_path.with_name("out_captioned.mp4").write_bytes(b"partial overlay")
+            assert captioned.read_bytes() == b"old captioned"
+            raise RenderFailedError("overlay failed")
+
     with pytest.raises(RenderExhaustedError):
         render_with_fallback(
-            request_, RenderMethod.FFMPEG, _backends(ffmpeg="fail"), fallback=False
+            request_,
+            RenderMethod.REMOTION,
+            {RenderMethod.REMOTION: FailedOverlay(RenderMethod.REMOTION)},
+            fallback=False,
         )
     assert captioned.read_bytes() == b"old captioned"
+    assert list(captioned.parent.iterdir()) == [captioned]
+
+
+def test_interrupted_render_keeps_previous_master_and_removes_staging(request_: RenderRequest):
+    request_.output_path.write_bytes(b"previous master")
+
+    class InterruptedBackend(FakeBackend):
+        def render(self, request: RenderRequest) -> RenderResult:
+            request.output_path.write_bytes(b"partial video")
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        render_with_fallback(
+            request_,
+            RenderMethod.FFMPEG,
+            {RenderMethod.FFMPEG: InterruptedBackend(RenderMethod.FFMPEG)},
+        )
+    assert request_.output_path.read_bytes() == b"previous master"
+    assert list(request_.output_path.parent.iterdir()) == [request_.output_path]
+
+
+def test_ffmpeg_without_fresh_output_can_fall_back(request_: RenderRequest):
+    request_.output_path.write_bytes(b"previous master")
+    stale = request_.output_path.with_name("out.rendering.mp4")
+    stale.write_bytes(b"stale attempt")
+    request_.extras["compose_kwargs"] = {"job_id": request_.job_id}
+
+    class MissingOutputCompositor:
+        def compose(self, *, job_id: str, output_path: Path) -> Path:
+            return output_path
+
+    res = render_with_fallback(
+        request_,
+        RenderMethod.FFMPEG,
+        {**_backends(raea="ok"), RenderMethod.FFMPEG: FfmpegBackend(MissingOutputCompositor())},
+    )
+
+    assert res.method_used == RenderMethod.RAEA
+    assert "no valid output" in (res.attempts[0][1] or "")
+    assert request_.output_path.read_bytes() == b"video"
+    assert stale.read_bytes() == b"stale attempt"
+
+
+def test_successful_overlay_publishes_final_base_and_captioned_paths(request_: RenderRequest):
+    class SuccessfulOverlay(FakeBackend):
+        def render(self, request: RenderRequest) -> RenderResult:
+            request.output_path.write_bytes(b"base video")
+            captioned = request.output_path.with_name("out_captioned.mp4")
+            captioned.write_bytes(b"captioned video")
+            return RenderResult(output_path=captioned, method_used=self.method)
+
+    res = render_with_fallback(
+        request_,
+        RenderMethod.REMOTION,
+        {RenderMethod.REMOTION: SuccessfulOverlay(RenderMethod.REMOTION)},
+    )
+    assert res.output_path == request_.output_path.with_name("out_captioned.mp4")
+    assert request_.output_path.read_bytes() == b"base video"
+    assert res.output_path.read_bytes() == b"captioned video"
 
 
 def test_load_raea_backend_available_with_fake_binary(monkeypatch, tmp_path: Path) -> None:

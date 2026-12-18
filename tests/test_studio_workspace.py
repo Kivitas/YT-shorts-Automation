@@ -7,13 +7,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from autoshorts.cli import build_parser
+from autoshorts.core.config import Settings
 from autoshorts.core.models import Job, JobStatus, UploadResult
 from autoshorts.dashboard.routes.batch_publish import register_batch_publish
 from autoshorts.dashboard.routes.studio_assist import register_studio_assist
 from autoshorts.dashboard.studio_cli import _execute
 from autoshorts.research_agent import moneyprinter
 from autoshorts.research_agent.models import FacelessShortRequest
+from autoshorts.scheduler.scheduler import SpreadScheduler
+from autoshorts.uploader.handoff import YouTubeUploadUnavailable
 from autoshorts.uploader.local_exporter import LocalExportUploader
+from autoshorts.uploader.youtube_api import YouTubeApiUploader
 
 
 def test_bulk_dispatch_scopes_count_and_handoff(tmp_path):
@@ -61,7 +65,7 @@ def test_bulk_dispatch_scopes_count_and_handoff(tmp_path):
         status = client.get(f"{path}/{batch['id']}").json()
         assert status["status"] == "completed"
         assert [item["job_id"] for item in status["results"]] == ["scheduled"]
-        pipe.scheduler.upload_now.assert_called_once_with("scheduled")
+        pipe.scheduler.upload_now.assert_called_once_with("scheduled", require_youtube=True)
         pipe._run_schedule_upload.assert_not_called()
 
         pipe.scheduler.check_daily_cap.return_value = False
@@ -77,7 +81,7 @@ def test_bulk_dispatch_scopes_count_and_handoff(tmp_path):
         status = client.get(f"{path}/{batch['id']}").json()
         assert [item["job_id"] for item in status["results"]] == ["video"]
         pipe._run_schedule_upload.assert_called_once_with(video)
-        pipe.scheduler.upload_now.assert_called_with("video")
+        pipe.scheduler.upload_now.assert_called_with("video", require_youtube=True)
 
         pipe.scheduler.uploader = LocalExportUploader()
         assert client.get(path, params={"scope": "videos"}).json() == {
@@ -85,6 +89,65 @@ def test_bulk_dispatch_scopes_count_and_handoff(tmp_path):
             "held": 1,
             "scope": "videos",
         }
+
+
+def test_batch_holds_an_api_override_without_a_saved_login(tmp_path, monkeypatch):
+    from autoshorts.uploader import youtube_api
+
+    monkeypatch.setattr(youtube_api, "get_data_dir", lambda: tmp_path)
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"sample")
+    job = Job(
+        id="api-override",
+        source_url="https://youtu.be/dQw4w9WgXcQ",
+        status=JobStatus.READY_FOR_REVIEW,
+        rendered_video_path=str(video),
+        upload_mode="api",
+    )
+    state = Mock()
+    state.get_pending_scheduled_slots.return_value = []
+    state.list_jobs.return_value = [job]
+    pipe = Mock()
+    pipe.config = Settings(upload={"mode": "local"})
+    pipe.scheduler.uploader = LocalExportUploader()
+    app = FastAPI()
+    register_batch_publish(
+        app,
+        cfg=pipe.config,
+        pipe=pipe,
+        state_mgr=state,
+        resolve_work_dir=lambda name: tmp_path / name,
+    )
+
+    with TestClient(app) as client:
+        url = "/api/scheduler/upload-batch"
+        assert client.get(url).json() == {"eligible": 0, "held": 1, "scope": "all"}
+        assert client.post(url, json={}).status_code == 409
+        monkeypatch.setattr(YouTubeApiUploader, "has_local_authorization", lambda self: True)
+        assert client.get(url).json() == {"eligible": 1, "held": 0, "scope": "all"}
+
+    pipe.scheduler.upload_now.assert_not_called()
+
+
+def test_youtube_only_dispatch_checks_the_target_before_claiming(tmp_path, monkeypatch):
+    from autoshorts.uploader import handoff
+
+    monkeypatch.setattr(handoff, "get_work_dir", lambda: tmp_path)
+    job = Job(id="target-changed", source_url="https://youtu.be/dQw4w9WgXcQ")
+    state = Mock()
+    state.get_job.return_value = job
+    scheduler = SpreadScheduler(
+        state_manager=state,
+        quota_tracker=Mock(),
+        config=Settings(upload={"mode": "api"}),
+        uploader=LocalExportUploader(),
+    )
+
+    with pytest.raises(YouTubeUploadUnavailable, match="Connect a YouTube uploader"):
+        scheduler._dispatch_slot({"job_id": job.id}, require_youtube=True)
+
+    state.claim_scheduled_slot.assert_not_called()
+    state.update_job_status.assert_not_called()
 
 
 def test_chat_only_calls_the_configured_provider():

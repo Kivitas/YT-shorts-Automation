@@ -193,6 +193,35 @@ def select_job_uploader(mode: str | None, current: Any, config: Any, quota: Any)
     return current
 
 
+class YouTubeUploadUnavailable(UploadError):
+    """The job has no locally configured YouTube upload target."""
+
+
+def require_youtube_uploader(job: Job | None, *, default_mode: str | None, uploader: Any) -> None:
+    """Check local upload prerequisites without refreshing a token or opening a browser."""
+    from autoshorts.uploader.local_exporter import LocalExportUploader
+    from autoshorts.uploader.studio_playwright import PlaywrightStudioUploader
+    from autoshorts.uploader.youtube_api import YouTubeApiUploader
+
+    if job is None:
+        raise YouTubeUploadUnavailable("The clip is no longer available.")
+    mode = job.upload_mode or default_mode
+    if mode not in ("api", "youtube", "studio"):
+        raise YouTubeUploadUnavailable("Choose a YouTube upload mode.")
+    if uploader is None or isinstance(uploader, LocalExportUploader):
+        raise YouTubeUploadUnavailable("Connect a YouTube uploader in Settings.")
+    if isinstance(uploader, YouTubeApiUploader):
+        if mode == "studio":
+            raise YouTubeUploadUnavailable("Connect the YouTube Studio uploader in Settings.")
+        if not uploader.has_local_authorization():
+            raise YouTubeUploadUnavailable("Authorize the YouTube Data API in Settings.")
+    if isinstance(uploader, PlaywrightStudioUploader):
+        if mode != "studio":
+            raise YouTubeUploadUnavailable("Connect the YouTube Data API uploader in Settings.")
+        if not uploader.profile_dir.is_dir():
+            raise YouTubeUploadUnavailable("Sign in to the YouTube Studio browser profile.")
+
+
 @contextmanager
 def track_remote_upload(job: Job | None, uploader: Any, state_mgr: Any) -> Iterator[None]:
     """Retain an uncertainty marker until a real published video ID is saved."""

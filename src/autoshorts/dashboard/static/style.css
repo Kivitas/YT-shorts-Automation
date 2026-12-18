@@ -1211,6 +1211,7 @@ input:checked + .slider:before {
 /* Stepper */
 .stepper-container {
   display: flex;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
   background-color: #11151c;
@@ -1221,6 +1222,8 @@ input:checked + .slider:before {
   overflow-x: auto;
   gap: 0.25rem;
   scrollbar-width: thin;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .stepper-step {
@@ -3398,6 +3401,8 @@ input:checked + .slider:before {
   background: #161b22;
   border: 1px solid #30363d;
   border-radius: 4px;
+  color: inherit;
+  font-family: inherit;
   font-size: 0.82rem;
   cursor: pointer;
   transition: all 0.15s ease;

@@ -1,6 +1,9 @@
 // AutoShorts Dashboard Client (v1.0 Overhaul)
 
 let _jobsCache = [];
+let _jobsRequestId = 0;
+let _jobsAppliedRequestId = 0;
+let _jobsRequestsInFlight = 0;
 let _ptSecondsRemaining = null;
 let _eventSource = null;
 let _lastQuota = null;
@@ -35,12 +38,6 @@ document.addEventListener("DOMContentLoaded", () => {
   initCaptionAnimationTicker();
   initKeyboardShortcuts();
 
-  // Attach click listener for process-queue-btn if present
-  const pqBtn = document.getElementById("process-queue-btn");
-  if (pqBtn) {
-    pqBtn.addEventListener("click", processQueueNow);
-  }
-
   // Initialize Top-Level View Tabs & Autonomous Hubs
   initMainViewTabs();
   initResearchAgent();
@@ -56,7 +53,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setInterval(() => {
     refreshQuota();
     refreshScheduler();
-    refreshJobs();
+    refreshJobs({ onlyIfIdle: true });
     refreshBackgrounds();
     refreshSchedulerSlots();
     refreshParallelStatus();
@@ -508,15 +505,16 @@ function buildStepperHtml(job) {
   const items = stageStates.map((st, i) => {
     const icon = st.state === "completed" ? "✓" : st.id;
     return `
-      <div class="stepper-step ${st.state}" onclick="inspectJobStages('${job.id}')" title="Stage ${st.name} (${st.state}) - Click to inspect">
+      <span class="stepper-step ${st.state}" title="Stage ${st.name} (${st.state})">
         <span class="step-num">${icon}</span>
         <span>${st.label}</span>
-      </div>
-      ${i < stageStates.length - 1 ? '<span class="stepper-arrow">→</span>' : ''}
+      </span>
+      ${i < stageStates.length - 1 ? '<span class="stepper-arrow" aria-hidden="true">→</span>' : ''}
     `;
   }).join("");
 
-  return `<div class="stepper-container">${items}</div>`;
+  return `<button type="button" class="stepper-container" onclick="inspectJobStages('${job.id}', this)"
+    aria-label="Inspect pipeline stages for job #${job.id}. Current status ${job.status || "QUEUED"}">${items}</button>`;
 }
 
 // -----------------------------------------------------------------------------
@@ -537,11 +535,16 @@ async function refreshParallelStatus() {
   }
 }
 
-async function refreshJobs() {
+async function refreshJobs({ onlyIfIdle = false } = {}) {
+  if (onlyIfIdle && _jobsRequestsInFlight) return;
+  const requestId = ++_jobsRequestId;
+  _jobsRequestsInFlight++;
   try {
     const res = await fetch("/api/jobs?include_uploaded=true&limit=100");
     if (!res.ok) return;
     const data = await res.json();
+    if (requestId < _jobsAppliedRequestId) return;
+    _jobsAppliedRequestId = requestId;
     const jobs = data.jobs || [];
     if (JSON.stringify(jobs) !== JSON.stringify(_jobsCache)) renderJobs(jobs);
     _jobsCache = jobs;
@@ -549,8 +552,9 @@ async function refreshJobs() {
     shortsSyncReviewVideo(_jobsCache);
   } catch (err) {
     console.debug("Jobs refresh error:", err);
+  } finally {
+    _jobsRequestsInFlight--;
   }
-  refreshParallelStatus();
 }
 
 function setJobFilter(filter) {
@@ -742,6 +746,7 @@ function renderJobs(jobs) {
 
 async function processQueueNow() {
   const btn = document.getElementById("process-queue-btn");
+  if (btn?.disabled) return;
   if (btn) btn.disabled = true;
   showToast("⚡ Processing queue with parallel workers...", "info");
   try {
@@ -848,6 +853,16 @@ async function batchCleanCompleted() {
 // Interactive Video Editing, Transcript & Studio Re-Burn Modal
 // -----------------------------------------------------------------------------
 
+let editJobSession = 0;
+let candidateLoadId = 0;
+let transcriptLoadId = 0;
+let loadedTranscriptWords = null;
+const pendingClipSelections = new Set();
+
+function isCurrentEditJob(jobId, session) {
+  return session === editJobSession && document.getElementById("edit-job-id")?.value === jobId;
+}
+
 function switchEditorTab(tab) {
   ["trim", "transcript", "publish"].forEach(t => {
     const btn = document.getElementById(`editor-tab-btn-${t}`);
@@ -856,7 +871,7 @@ function switchEditorTab(tab) {
     if (pane) pane.style.display = (t === tab) ? "block" : "none";
   });
 
-  if (tab === "transcript") {
+  if (tab === "transcript" && loadedTranscriptWords === null) {
     const jobId = document.getElementById("edit-job-id").value;
     if (jobId) loadJobTranscript(jobId);
   }
@@ -884,6 +899,7 @@ function updateTrimmerDuration() {
 async function applyJobTrim() {
   const jobId = document.getElementById("edit-job-id").value;
   if (!jobId) return;
+  const session = editJobSession;
 
   const start = document.getElementById("edit-start-sec").valueAsNumber;
   const end = document.getElementById("edit-end-sec").valueAsNumber;
@@ -906,6 +922,7 @@ async function applyJobTrim() {
     });
     if (res.ok) {
       const result = await res.json();
+      if (result.rerender_required && isCurrentEditJob(jobId, session)) resetJobTranscript();
       showToast(result.rerender_required ? "Trim saved. Render changes to update the preview." : "Trim saved.", "success");
       refreshJobs();
     } else {
@@ -923,95 +940,119 @@ async function applyJobTrim() {
 }
 
 async function loadJobTranscript(jobId) {
+  const session = editJobSession;
+  if (!isCurrentEditJob(jobId, session)) return;
+  const requestId = ++transcriptLoadId;
   const listEl = document.getElementById("edit-transcript-word-list");
   const rawEl = document.getElementById("edit-transcript-raw");
   if (!listEl) return;
 
+  loadedTranscriptWords = null;
+  if (rawEl) rawEl.value = "";
   listEl.innerHTML = '<div class="transcript-placeholder">Loading word-level transcript from whisper alignment...</div>';
 
   try {
-    const res = await fetch(`/api/jobs/${jobId}/transcript`);
-    if (!res.ok) {
-      listEl.innerHTML = '<div class="transcript-placeholder">Transcript generated during Stage 7 (Whisper word-alignment). Type raw corrections below if desired.</div>';
-      return;
-    }
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/transcript`);
     const data = await res.json();
-    const words = data.words || [];
-    // Keep the timed originals so a save writes back start/end/probability, not just text.
-    loadedTranscriptWords = words;
-
-    if (words.length === 0) {
-      listEl.innerHTML = '<div class="transcript-placeholder">No aligned word tokens stored yet for this job.</div>';
-      if (rawEl && !rawEl.value) rawEl.value = data.raw_text || "";
+    if (!isCurrentEditJob(jobId, session) || requestId !== transcriptLoadId) return;
+    if (!res.ok) {
+      listEl.innerHTML = `<div class="transcript-placeholder">${escapeHtml(data.detail || "Transcript unavailable.")}</div>`;
       return;
     }
-
-    let fullText = "";
-    listEl.innerHTML = words.map((w, idx) => {
-      const wordText = w.word || w.text || "";
-      fullText += (idx > 0 ? " " : "") + wordText;
-      const isEmphasis = !!w.emphasis;
-      return `<span class="transcript-word ${isEmphasis ? 'word-emphasis' : ''}" data-idx="${idx}" onclick="toggleWordEmphasis(this)" title="Click to toggle emphasis">${escapeHtml(wordText)}</span>`;
-    }).join(" ");
-
-    if (rawEl) rawEl.value = fullText;
+    const words = data.words || [];
+    loadedTranscriptWords = words;
+    renderJobTranscript(listEl, words);
+    if (rawEl && !rawEl.value) rawEl.value = words.length ? jobTranscriptText(words) : data.raw_text || "";
   } catch (err) {
-    listEl.innerHTML = `<div class="transcript-placeholder">Notice: Transcript endpoint not available (${escapeHtml(String(err))}).</div>`;
+    if (!isCurrentEditJob(jobId, session) || requestId !== transcriptLoadId) return;
+    listEl.innerHTML = `<div class="transcript-placeholder">Could not load the transcript. ${escapeHtml(String(err))}</div>`;
   }
 }
 
-let loadedTranscriptWords = [];
+function jobTranscriptText(words) {
+  return words.map(word => (word.word || word.text || "").trim()).join(" ");
+}
+
+function renderJobTranscript(listEl, words) {
+  if (!words.length) {
+    listEl.innerHTML = '<div class="transcript-placeholder">No aligned words stored yet for this job.</div>';
+    return;
+  }
+
+  listEl.innerHTML = words.map(word => {
+    const emphasis = Boolean(word.emphasis);
+    const wordText = word.word || word.text || "";
+    return `<button type="button" class="transcript-word ${emphasis ? 'word-emphasis' : ''}"
+      aria-pressed="${emphasis}" onclick="toggleWordEmphasis(this)" title="Toggle emphasis">${escapeHtml(wordText)}</button>`;
+  }).join(" ");
+}
+
+function resetJobTranscript() {
+  transcriptLoadId++;
+  loadedTranscriptWords = null;
+  const rawEl = document.getElementById("edit-transcript-raw");
+  const listEl = document.getElementById("edit-transcript-word-list");
+  if (rawEl) rawEl.value = "";
+  if (listEl) listEl.innerHTML = '<div class="transcript-placeholder">Open the transcript tab or reload to see aligned words.</div>';
+}
 
 function reloadJobTranscript() {
   const jobId = document.getElementById("edit-job-id").value;
   if (jobId) loadJobTranscript(jobId);
 }
 
-function toggleWordEmphasis(span) {
-  span.classList.toggle("word-emphasis");
+function toggleWordEmphasis(button) {
+  button.setAttribute("aria-pressed", String(button.classList.toggle("word-emphasis")));
 }
 
 async function saveJobTranscript() {
   const jobId = document.getElementById("edit-job-id").value;
   if (!jobId) return;
+  const session = editJobSession;
+  const requestId = transcriptLoadId;
 
+  const wordButtons = document.querySelectorAll("#edit-transcript-word-list .transcript-word");
+  if (!loadedTranscriptWords?.length || wordButtons.length !== loadedTranscriptWords.length) {
+    showToast("Load the aligned transcript before saving.");
+    return;
+  }
+
+  const rawEl = document.getElementById("edit-transcript-raw");
+  let corrections;
+  if (rawEl) {
+    const rawText = rawEl.value.trim().replace(/\s+/g, " ");
+    if (rawText !== jobTranscriptText(loadedTranscriptWords).replace(/\s+/g, " ")) {
+      corrections = rawText.match(/\S+/g) || [];
+      if (corrections.length !== loadedTranscriptWords.length) {
+        showToast("Keep the same number of words to preserve caption timings.", "error");
+        return;
+      }
+    }
+  }
+
+  const words = loadedTranscriptWords.map((original, idx) => ({
+    ...original,
+    word: corrections ? corrections[idx] : original.word || original.text || "",
+    emphasis: wordButtons[idx].classList.contains("word-emphasis"),
+  }));
   const btn = document.getElementById("save-transcript-btn");
   if (btn) {
     btn.disabled = true;
     btn.textContent = "Saving...";
   }
 
-  const rawText = document.getElementById("edit-transcript-raw") ? document.getElementById("edit-transcript-raw").value : "";
-  const wordSpans = document.querySelectorAll("#edit-transcript-word-list .transcript-word");
-  if (wordSpans.length === 0) {
-    // Nothing loaded: saving now would overwrite the stored timings with an empty list.
-    showToast("No transcript words loaded to save.");
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "💾 Save Transcript Corrections";
-    }
-    return;
-  }
-  const words = Array.from(wordSpans).map((span, idx) => ({
-    ...(loadedTranscriptWords[idx] || {}),
-    word: span.textContent,
-    emphasis: span.classList.contains("word-emphasis"),
-  }));
-
   try {
-    const res = await fetch(`/api/jobs/${jobId}/transcript`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ raw_text: rawText, words: words }),
+    const result = await shortsRequest(`/api/jobs/${encodeURIComponent(jobId)}/transcript`, "PUT", {
+      words,
     });
-    if (res.ok) {
-      showToast(`✓ Transcript saved for #${jobId}!`);
-    } else {
-      const err = await res.json();
-      showToast("Transcript save failed: " + (err.detail || "Server error"));
+    if (isCurrentEditJob(jobId, session) && requestId === transcriptLoadId) {
+      loadedTranscriptWords = words;
+      renderJobTranscript(document.getElementById("edit-transcript-word-list"), words);
     }
+    showToast(result.rerender_required ? "Transcript saved. Render changes to update the captions." : "Transcript saved.", "success");
+    refreshJobs();
   } catch (err) {
-    showToast("Transcript error: " + err);
+    showToast("Could not save the transcript. " + err.message, "error");
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -1023,6 +1064,7 @@ async function saveJobTranscript() {
 async function rerenderJob() {
   const jobId = document.getElementById("edit-job-id").value;
   if (!jobId) return;
+  const session = editJobSession;
 
   const btn = document.getElementById("rerender-job-btn");
   if (btn) {
@@ -1048,7 +1090,7 @@ async function rerenderJob() {
     await shortsRequest(path, "PATCH", shortsEditorPayload(_jobsCache.find(job => job.id === jobId)));
     await shortsRequest(`${path}/rerender`, "POST", payload);
     showToast("Clip changes rendered.", "success");
-    closeEditJobModal();
+    if (isCurrentEditJob(jobId, session)) closeEditJobModal();
     refreshJobs();
   } catch (err) {
     showToast(`Rendering failed: ${err.message}`, "error");
@@ -1063,6 +1105,8 @@ async function rerenderJob() {
 function openEditJobModal(jobId) {
   const job = _jobsCache.find(j => j.id === jobId);
   if (!job) return;
+  editJobSession++;
+  resetJobTranscript();
 
   const modal = document.getElementById("edit-job-modal");
   const modalId = document.getElementById("edit-job-modal-id");
@@ -1108,8 +1152,8 @@ function openEditJobModal(jobId) {
     }
     hookInput.value = hook;
   }
-  if (bgSelect && job.background_category) bgSelect.value = job.background_category;
-  if (dopSelect && job.dopamine_level) dopSelect.value = job.dopamine_level;
+  if (bgSelect) bgSelect.value = job.background_category || "minecraft";
+  if (dopSelect) dopSelect.value = job.dopamine_level || "medium";
 
   if (layoutSelect) layoutSelect.value = job.layout_mode || "split_50_50";
   if (cropFocusSelect) cropFocusSelect.value = job.crop_focus || "center";
@@ -1178,6 +1222,9 @@ function renderEdlJumpCuts(jumpCuts) {
 }
 
 async function loadJobCandidates(jobId, fallbackJob) {
+  const session = editJobSession;
+  if (!isCurrentEditJob(jobId, session)) return;
+  const requestId = ++candidateLoadId;
   const variantsEl = document.getElementById("edit-job-title-variants");
   const candidatesEl = document.getElementById("edit-job-candidates-list");
   if (variantsEl) variantsEl.innerHTML = '<span class="variants-empty">Loading A/B title variants...</span>';
@@ -1185,7 +1232,7 @@ async function loadJobCandidates(jobId, fallbackJob) {
 
   let candidates = (fallbackJob && fallbackJob.candidate_windows) ? fallbackJob.candidate_windows : [];
   let titleVariants = (fallbackJob && fallbackJob.title_variants) ? fallbackJob.title_variants : [];
-  let activeIndex = 0;
+  let activeIndex = fallbackJob?.selected_clips?.[0]?.clip_index ?? null;
 
   try {
     const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/candidates`);
@@ -1200,11 +1247,15 @@ async function loadJobCandidates(jobId, fallbackJob) {
         activeIndex = data.selected_index;
       } else if (typeof data.active_clip_index === "number") {
         activeIndex = data.active_clip_index;
+      } else if (Array.isArray(data.selected_clips)) {
+        activeIndex = data.selected_clips[0]?.clip_index ?? null;
       }
     }
   } catch (err) {
     console.debug("Job candidates fetch fallback:", err);
   }
+
+  if (!isCurrentEditJob(jobId, session) || requestId !== candidateLoadId) return;
 
   if ((!titleVariants || titleVariants.length === 0) && fallbackJob) {
     if (fallbackJob.selected_clips && fallbackJob.selected_clips[0] && Array.isArray(fallbackJob.selected_clips[0].title_variants)) {
@@ -1271,14 +1322,15 @@ function renderCandidateClipsList(jobId, candidates, activeIndex) {
     const heatmapPct = Math.round(heatmapVal <= 1 ? heatmapVal * 100 : heatmapVal);
     const hookVal = c.hook_strength !== undefined ? Number(c.hook_strength) : (c.hook_score !== undefined ? Number(c.hook_score) : Number(c.score || 0));
     const hookPct = Math.round(hookVal <= 1 ? hookVal * 100 : hookVal);
-    const isSelected = idx === activeIndex || Boolean(c.selected);
+    const index = c.index ?? idx;
+    const isSelected = activeIndex === null ? Boolean(c.selected) : index === activeIndex;
     const snippet = c.reason || c.text || "Scored transcript window";
 
     return `
-      <div class="candidate-clip-card ${isSelected ? 'selected' : ''}" data-candidate-idx="${idx}">
+      <div class="candidate-clip-card ${isSelected ? 'selected' : ''}" data-candidate-idx="${index}">
         <div>
           <div class="candidate-clip-header">
-            <span>#${idx + 1} • ${start.toFixed(1)}s – ${end.toFixed(1)}s (${dur.toFixed(0)}s)</span>
+            <span>#${index + 1} • ${start.toFixed(1)}s – ${end.toFixed(1)}s (${dur.toFixed(0)}s)</span>
             ${isSelected ? '<span class="badge badge-success" style="font-size:0.65rem;">Active</span>' : ''}
           </div>
           <div class="candidate-badges-row" style="margin-top: 0.35rem;">
@@ -1288,7 +1340,9 @@ function renderCandidateClipsList(jobId, candidates, activeIndex) {
           </div>
           <p class="candidate-snippet" style="margin-top: 0.4rem;" title="${escapeHtml(snippet)}">${escapeHtml(snippet)}</p>
         </div>
-        <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'} btn-xs" onclick="selectJobCandidateClip('${escapeHtml(jobId)}', ${idx}, ${start}, ${end})">
+        <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'} btn-xs"
+          data-select-candidate aria-pressed="${isSelected}" ${pendingClipSelections.has(jobId) ? "disabled" : ""}
+          onclick="selectJobCandidateClip('${escapeHtml(jobId)}', ${index}, ${start}, ${end})">
           ${isSelected ? '✓ Selected Clip' : '⚡ Switch to Clip'}
         </button>
       </div>
@@ -1297,52 +1351,49 @@ function renderCandidateClipsList(jobId, candidates, activeIndex) {
 }
 
 async function selectJobCandidateClip(jobId, candidateIndex, startSec, endSec) {
+  const session = editJobSession;
+  if (!isCurrentEditJob(jobId, session) || pendingClipSelections.has(jobId)) return;
+  pendingClipSelections.add(jobId);
+  document.querySelectorAll("[data-select-candidate]").forEach(button => { button.disabled = true; });
   try {
-    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/select-clip`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        candidate_index: candidateIndex,
-        clip_index: candidateIndex,
-        start_sec: startSec,
-        end_sec: endSec,
-      }),
+    const data = await shortsRequest(`/api/jobs/${encodeURIComponent(jobId)}/select-clip`, "POST", {
+      candidate_index: candidateIndex,
     });
 
-    const startInput = document.getElementById("edit-start-sec");
-    const endInput = document.getElementById("edit-end-sec");
-    if (startInput && startSec !== undefined) startInput.value = String(startSec);
-    if (endInput && endSec !== undefined) endInput.value = String(endSec);
-    updateTrimmerDuration();
+    if (isCurrentEditJob(jobId, session)) {
+      const startInput = document.getElementById("edit-start-sec");
+      const endInput = document.getElementById("edit-end-sec");
+      const candidate = data.selected_clip?.candidate;
+      if (startInput) startInput.value = String(candidate?.start ?? startSec);
+      if (endInput) endInput.value = String(candidate?.end ?? endSec);
+      updateTrimmerDuration();
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.title || (data.selected_clip && data.selected_clip.title)) {
-        const newTitle = data.title || data.selected_clip.title;
+      const newTitle = data.title || data.selected_clip?.title;
+      if (newTitle) {
         const ct = document.getElementById("edit-clip-title");
         const jt = document.getElementById("edit-job-title");
         if (ct) ct.value = newTitle;
         if (jt) jt.value = newTitle;
       }
-      if (Array.isArray(data.title_variants) && data.title_variants.length > 0) {
-        const activeTitle = (document.getElementById("edit-clip-title") && document.getElementById("edit-clip-title").value) || "";
-        renderTitleVariants(data.title_variants, activeTitle);
-      }
+      if (data.rerender_required) resetJobTranscript();
       showToast(data.rerender_required ? "Candidate selected. Render changes to update the preview." : "Candidate selected.", "success");
-      loadJobCandidates(jobId, _jobsCache.find(j => j.id === jobId));
-      refreshJobs();
-    } else {
-      const err = await res.json();
-      showToast("Clip switch error: " + (err.detail || "Server error"), "error");
+      loadJobCandidates(jobId, data.job || _jobsCache.find(j => j.id === jobId));
     }
+    refreshJobs();
   } catch (err) {
-    showToast("Failed switching clip: " + err, "error");
+    if (isCurrentEditJob(jobId, session)) showToast("Could not switch clips. " + err.message, "error");
+  } finally {
+    pendingClipSelections.delete(jobId);
+    if (document.getElementById("edit-job-id")?.value === jobId) {
+      document.querySelectorAll("[data-select-candidate]").forEach(button => { button.disabled = false; });
+    }
   }
 }
 
 async function autoTrimJobSilence() {
   const jobId = document.getElementById("edit-job-id") ? document.getElementById("edit-job-id").value : "";
   if (!jobId) return;
+  const session = editJobSession;
 
   const btn = document.getElementById("btn-auto-trim-silence");
   if (btn) {
@@ -1364,7 +1415,7 @@ async function autoTrimJobSilence() {
         ? data.added_count
         : (data.count !== undefined ? data.count : jumpCuts.length);
 
-      renderEdlJumpCuts(jumpCuts);
+      if (isCurrentEditJob(jobId, session)) renderEdlJumpCuts(jumpCuts);
 
       const cached = _jobsCache.find(j => j.id === jobId);
       if (cached) {
@@ -1388,14 +1439,18 @@ async function autoTrimJobSilence() {
   }
 }
 
-function closeEditJobModal(e) {
+function closeEditJobModal() {
+  editJobSession++;
   const modal = document.getElementById("edit-job-modal");
   if (modal) modal.style.display = "none";
+  const idInput = document.getElementById("edit-job-id");
+  if (idInput) idInput.value = "";
 }
 
 async function saveJobMetadata() {
   const jobId = document.getElementById("edit-job-id").value;
   if (!jobId) return;
+  const session = editJobSession;
 
   const btn = document.getElementById("save-job-edit-btn");
   if (btn) {
@@ -1422,7 +1477,7 @@ async function saveJobMetadata() {
     Object.assign(payload, shortsEditorPayload(_jobsCache.find(job => job.id === jobId)));
     await shortsRequest(`/api/jobs/${encodeURIComponent(jobId)}`, "PATCH", payload);
     showToast("Clip settings saved.", "success");
-    closeEditJobModal();
+    if (isCurrentEditJob(jobId, session)) closeEditJobModal();
     await refreshJobs();
     if (document.getElementById("view-studio").dataset.shortsStep === "publish") loadShortsPublish();
   } catch (err) {

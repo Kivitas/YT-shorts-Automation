@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 
 from autoshorts.core.campaigns import CampaignStore
 from autoshorts.core.exceptions import UploadError
@@ -80,7 +81,6 @@ def register_jobs(
     *,
     _get_job_words_list: Any,
     _resolve_job_work_dir: Any,
-    _stream_video_range: Any,
     cfg: Any,
     campaigns: CampaignStore,
     parallel_runner: Any,
@@ -953,7 +953,7 @@ def register_jobs(
         }
 
     @app.get("/api/video/{job_id}/preview")
-    async def get_preview_video(job_id: str, request: Request) -> Response:
+    async def get_preview_video(job_id: str) -> Response:
         """Stream low-resolution preview or master MP4 for scrub preview with HTTP 206 Range support."""
         job = await asyncio.to_thread(state_mgr.get_job, job_id)
         if not job:
@@ -963,14 +963,13 @@ def register_jobs(
                 status_code=409, detail="Re-render to preview the selected source range."
             )
 
-        path_str = job.preview_video_path or job.rendered_video_path or job.raw_video_path
-        if not path_str or not Path(path_str).is_file():
-            raise HTTPException(status_code=404, detail="Video media file not found on disk")
-
-        return _stream_video_range(path_str, request)
+        for value in (job.preview_video_path, job.rendered_video_path, job.raw_video_path):
+            if value and Path(value).is_file():
+                return FileResponse(value, media_type="video/mp4")
+        raise HTTPException(status_code=404, detail="Video media file not found on disk")
 
     @app.get("/api/video/{job_id}/master")
-    async def get_master_video(job_id: str, request: Request) -> Response:
+    async def get_master_video(job_id: str) -> Response:
         """Download high-resolution rendered master Short MP4 with HTTP 206 Range support."""
         job = await asyncio.to_thread(state_mgr.get_job, job_id)
         if job and clip_window_pending(job):
@@ -984,7 +983,7 @@ def register_jobs(
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Master video file not found on disk")
 
-        return _stream_video_range(str(path), request, filename=f"{job_id}_master.mp4")
+        return FileResponse(path, media_type="video/mp4", filename=f"{job_id}_master.mp4")
 
     @app.get("/api/jobs/{job_id}/pacing-audit")
     async def get_job_pacing_audit(job_id: str) -> dict[str, Any]:

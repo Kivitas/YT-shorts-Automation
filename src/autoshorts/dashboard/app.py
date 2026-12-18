@@ -14,9 +14,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -180,63 +180,6 @@ def create_app(
         return templates.TemplateResponse(request=request, name="help.html")
 
     # -------------------------------------------------------------------------
-    # Video Streaming & Download API
-    # -------------------------------------------------------------------------
-
-    def _stream_video_range(
-        path_str: str, request: Request, filename: str | None = None
-    ) -> Response:
-        path = Path(path_str)
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="Video file not found on disk")
-
-        file_size = path.stat().st_size
-        range_header = request.headers.get("range")
-        if not range_header or not range_header.strip().lower().startswith("bytes="):
-            headers = {"Accept-Ranges": "bytes"}
-            if filename:
-                headers["Content-Disposition"] = f'attachment; filename="{filename}"'
-            return FileResponse(path=str(path), media_type="video/mp4", headers=headers)
-
-        range_spec = range_header.strip().lower()[6:]
-        parts = range_spec.split("-")
-        try:
-            start = int(parts[0]) if parts[0] else 0
-            end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
-        except ValueError:
-            start = 0
-            end = file_size - 1
-
-        if end >= file_size:
-            end = file_size - 1
-        if start > end or start >= file_size:
-            start = 0
-
-        chunk_length = (end - start) + 1
-
-        def iter_file():
-            with open(path, "rb") as f:
-                f.seek(start)
-                remaining = chunk_length
-                while remaining > 0:
-                    chunk = f.read(min(remaining, 128 * 1024))
-                    if not chunk:
-                        break
-                    remaining -= len(chunk)
-                    yield chunk
-
-        headers = {
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(chunk_length),
-            "Content-Type": "video/mp4",
-        }
-        if filename:
-            headers["Content-Disposition"] = f'attachment; filename="{filename}"'
-
-        return StreamingResponse(iter_file(), status_code=206, headers=headers)
-
-    # -------------------------------------------------------------------------
     # Settings & YouTube Data API v3 Management API
     # -------------------------------------------------------------------------
 
@@ -328,7 +271,6 @@ def create_app(
         app,
         _get_job_words_list=_get_job_words_list,
         _resolve_job_work_dir=_resolve_job_work_dir,
-        _stream_video_range=_stream_video_range,
         cfg=cfg,
         campaigns=campaigns,
         parallel_runner=parallel_runner,
@@ -336,7 +278,7 @@ def create_app(
         state_mgr=state_mgr,
     )
     register_publishing(app, pipe=pipe, state_mgr=state_mgr)
-    register_longform(app, _stream_video_range=_stream_video_range, cfg=cfg, state_mgr=state_mgr)
+    register_longform(app, cfg=cfg, state_mgr=state_mgr)
     register_research(
         app, brain_orchestrator=brain_orchestrator, cfg=cfg, pipe=pipe, state_mgr=state_mgr
     )

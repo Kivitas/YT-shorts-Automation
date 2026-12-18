@@ -1208,7 +1208,7 @@
           <div class="log-title-area">
             <span class="log-dot live" id="log-status-dot"></span>
             <span class="log-title">Live System Logs (SSE)</span>
-            <span class="badge log-status-badge" id="log-connection-badge">Connecting...</span>
+            <span class="badge log-status-badge" id="log-connection-badge" role="status">Connecting...</span>
           </div>
           <div class="log-controls">
             <label class="autoscroll-label">
@@ -2062,17 +2062,18 @@
     </div>
 
 <!-- Stage Inspection Modal -->
-  <div id="stage-modal" class="modal-backdrop" onclick="closeStageModal(event)">
-    <div class="modal-content modal-lg" onclick="event.stopPropagation()">
+  <div id="stage-modal" class="modal-backdrop" onclick="closeStageModal()">
+    <div class="modal-content modal-lg" role="dialog" aria-modal="true" aria-labelledby="stage-modal-title"
+      onclick="event.stopPropagation()" onkeydown="handleStageModalKeydown(event)">
       <div class="modal-header">
         <h3 id="stage-modal-title">Pipeline Stage Details</h3>
-        <button class="btn-close" onclick="closeStageModal()">&times;</button>
+        <button type="button" id="stage-modal-dismiss" class="btn-close" aria-label="Close stage details" onclick="closeStageModal()">&times;</button>
       </div>
       <div class="modal-body" id="stage-modal-body">
         <div class="stage-inspect-loading">Loading stage details...</div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary btn-sm" onclick="closeStageModal()">Close</button>
+        <button type="button" id="stage-modal-close" class="btn btn-secondary btn-sm" onclick="closeStageModal()">Close</button>
       </div>
     </div>
   </div>
@@ -2922,14 +2923,14 @@
               <button type="button" class="btn btn-secondary btn-xs" onclick="reloadJobTranscript()">🔄 Reload Transcript</button>
             </div>
             <p class="modal-instructions">
-              Click any word to fix typos or toggle emphasis before re-burning subtitles. Changes persist directly into <code>work/&lt;job_id&gt;/aligned_words.json</code>.
+              Use the text box to correct words while keeping the same word count. Select a word above the text box to toggle emphasis, then save and render changes.
             </p>
             <div class="word-transcript-editor" id="edit-transcript-word-list">
               <div class="transcript-placeholder">Loading word-level transcript from whisper alignment...</div>
             </div>
 
             <div class="control-group" style="margin-top: 1rem;">
-              <label for="edit-transcript-raw">Quick Raw Text Transcript View / Edit:</label>
+              <label for="edit-transcript-raw">Transcript text</label>
               <textarea id="edit-transcript-raw" rows="4" placeholder="Full transcript text will appear here..."></textarea>
             </div>
             <button type="button" id="save-transcript-btn" class="btn btn-secondary btn-sm" onclick="saveJobTranscript()">

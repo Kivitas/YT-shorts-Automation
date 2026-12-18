@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, UploadFile
@@ -107,44 +106,15 @@ def register_settings(
     async def update_settings(payload: dict[str, Any]) -> dict[str, Any]:
         """Apply updates to config.yaml and .env, reloading subsystems in place."""
         nonlocal cfg
-        from pydantic import SecretStr
-
-        from autoshorts.core.paths import PROJECT_ROOT
-        from autoshorts.core.settings_manager import update_env_file
-
-        sec_in = payload.get("secrets") if isinstance(payload.get("secrets"), dict) else {}
-        extra_env: dict[str, str] = {}
-        for k_alias, env_k in [
-            ("eachlabs_api_key", "EACHLABS_API_KEY"),
-            ("EACHLABS_API_KEY", "EACHLABS_API_KEY"),
-            ("pexels_api_key", "PEXELS_API_KEY"),
-            ("PEXELS_API_KEY", "PEXELS_API_KEY"),
-            ("pixabay_api_key", "PIXABAY_API_KEY"),
-            ("PIXABAY_API_KEY", "PIXABAY_API_KEY"),
-        ]:
-            val = sec_in.get(k_alias) if k_alias in sec_in else payload.get(k_alias)
-            if val and isinstance(val, str) and "•" not in val and val.strip():
-                extra_env[env_k] = val.strip()
-                os.environ[env_k] = val.strip()
-
-        if extra_env:
-            try:
-                update_env_file(PROJECT_ROOT / ".env", extra_env)
-            except Exception as env_err:
-                logger.warning("Could not update extra keys in .env: %s", env_err, exc_info=True)
 
         try:
             new_settings = apply_settings_update(payload)
+        except OSError as e:
+            logger.error("Could not persist settings", exc_info=True)
+            raise HTTPException(status_code=500, detail="Could not save the settings files.") from e
         except Exception as e:
             logger.error("Failed to apply settings update: %s", e, exc_info=True)
             raise HTTPException(status_code=400, detail=f"Failed to update settings: {e}") from e
-
-        if "EACHLABS_API_KEY" in extra_env and hasattr(new_settings, "eachlabs_api_key"):
-            new_settings.eachlabs_api_key = SecretStr(extra_env["EACHLABS_API_KEY"])
-        if "PEXELS_API_KEY" in extra_env and hasattr(new_settings, "pexels_api_key"):
-            new_settings.pexels_api_key = SecretStr(extra_env["PEXELS_API_KEY"])
-        if "PIXABAY_API_KEY" in extra_env and hasattr(new_settings, "pixabay_api_key"):
-            new_settings.pixabay_api_key = SecretStr(extra_env["PIXABAY_API_KEY"])
 
         cfg = new_settings
         if pipe:
@@ -298,12 +268,20 @@ def register_settings(
             except Exception as rec_err:
                 logger.debug("Post-OAuth slot recovery skipped: %s", rec_err)
 
-        return await asyncio.to_thread(
-            start_youtube_oauth_session,
-            client_secret_path=c_path,
-            token_path=t_path,
-            on_authorized=_recover_oauth_slots,
-        )
+        try:
+            return await asyncio.to_thread(
+                start_youtube_oauth_session,
+                client_secret_path=c_path,
+                token_path=t_path,
+                on_authorized=_recover_oauth_slots,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="The OAuth client file is invalid.") from e
+        except OSError as e:
+            logger.error("Could not start the OAuth callback listener", exc_info=True)
+            raise HTTPException(
+                status_code=503, detail="Could not start the local Google sign-in listener."
+            ) from e
 
     @app.get("/api/settings/youtube-oauth/status")
     async def get_youtube_oauth_status_endpoint() -> dict[str, Any]:
