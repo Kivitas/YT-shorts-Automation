@@ -578,6 +578,28 @@ class Settings(BaseSettings):
         return os.environ.get("PIXABAY_API_KEY")
 
 
+def read_config_file(target: Path) -> tuple[dict[str, Any], bytes | None]:
+    """Read the raw settings and retain the original bytes for an interrupted save."""
+    try:
+        original = target.read_bytes()
+    except FileNotFoundError:
+        return {}, None
+    except OSError as e:
+        raise ConfigError(f"Failed to read configuration YAML at {target}: {e}") from e
+
+    try:
+        loaded = yaml.safe_load(original)
+    except yaml.YAMLError as e:
+        raise ConfigError(f"Invalid configuration YAML at {target}: {e}") from e
+    if loaded is None:
+        return {}, original
+    if not isinstance(loaded, dict) or any(not isinstance(key, str) for key in loaded):
+        raise ConfigError(
+            f"Configuration YAML at {target} must contain a mapping with string keys."
+        )
+    return loaded, original
+
+
 def load_config(config_path: Path | str | None = None) -> Settings:
     """Load, parse, and validate application settings from YAML and environment.
 
@@ -589,15 +611,7 @@ def load_config(config_path: Path | str | None = None) -> Settings:
     """
     target = Path(config_path).resolve() if config_path else (get_config_dir() / "config.yaml")
 
-    raw_yaml: dict[str, Any] = {}
-    if target.is_file():
-        try:
-            with open(target, encoding="utf-8") as f:
-                loaded = yaml.safe_load(f)
-                if isinstance(loaded, dict):
-                    raw_yaml = loaded
-        except Exception as e:
-            raise ConfigError(f"Failed to read configuration YAML at {target}: {e}") from e
+    raw_yaml, _ = read_config_file(target)
 
     # Instantiate Settings passing the parsed YAML dictionary
     try:

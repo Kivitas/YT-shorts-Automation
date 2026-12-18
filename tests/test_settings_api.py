@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -10,7 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from autoshorts.core.config import load_config
+from autoshorts.core.config import ConfigError, load_config
 from autoshorts.core.models import (
     ClipCandidate,
     ClipSelection,
@@ -934,7 +935,7 @@ def test_api_post_settings_noop_keeps_config_file_byte_identical(
 
 
 def test_api_post_settings_rejected_value_writes_neither_config_nor_env(
-    settings_client: dict[str, Any],
+    settings_client: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A value the schema rejects must not reach config.yaml, or the next start fails to load it."""
     client: TestClient = settings_client["client"]
@@ -942,12 +943,16 @@ def test_api_post_settings_rejected_value_writes_neither_config_nor_env(
     env_file: Path = settings_client["env_file"]
     before_yaml = cfg_file.read_bytes()
     env_before = env_file.read_bytes() if env_file.exists() else None
+    monkeypatch.setenv("PEXELS_API_KEY", "original-pexels-key")
 
     res = client.post(
         "/api/settings",
         json={
             "upload": {"mode": "bogus"},
-            "secrets": {"gemini_api_key": "AIzaSyBrandNewKey1234567890"},
+            "secrets": {
+                "gemini_api_key": "AIzaSyBrandNewKey1234567890",
+                "PEXELS_API_KEY": "replacement-pexels-key",
+            },
         },
     )
     assert res.status_code == 400, res.text
@@ -955,3 +960,76 @@ def test_api_post_settings_rejected_value_writes_neither_config_nor_env(
     assert cfg_file.read_bytes() == before_yaml
     env_after = env_file.read_bytes() if env_file.exists() else None
     assert env_after == env_before
+    assert os.environ["PEXELS_API_KEY"] == "original-pexels-key"
+
+
+def test_api_post_settings_saves_and_masks_media_credentials(
+    settings_client: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client: TestClient = settings_client["client"]
+    monkeypatch.setenv("EACHLABS_API_KEY", "original-eachlabs-key")
+    monkeypatch.setenv("PIXABAY_API_KEY", "original-pixabay-key")
+
+    response = client.post(
+        "/api/settings",
+        json={
+            "secrets": {"EACHLABS_API_KEY": "replacement-eachlabs-1234"},
+            "pixabay_api_key": "replacement-pixabay-5678",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    secrets = response.json()["settings"]["secrets"]
+    assert secrets["eachlabs_api_key_masked"] == "••••••••1234"
+    assert secrets["pixabay_api_key_masked"] == "••••••••5678"
+    values = read_env_file(settings_client["env_file"])
+    assert values["EACHLABS_API_KEY"] == "replacement-eachlabs-1234"
+    assert values["PIXABAY_API_KEY"] == "replacement-pixabay-5678"
+
+
+@pytest.mark.parametrize("contents", (b"app: [", b"- app"))
+def test_invalid_existing_config_is_preserved(tmp_path: Path, contents: bytes) -> None:
+    config_file = tmp_path / "config.yaml"
+    config_file.write_bytes(contents)
+
+    with pytest.raises(ConfigError):
+        load_config(config_file)
+    with pytest.raises(ConfigError):
+        apply_settings_update({"llm": {"temperature": 0.3}}, config_path=config_file)
+
+    assert config_file.read_bytes() == contents
+
+
+def test_env_write_failure_restores_config_and_retains_running_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from autoshorts.core import settings_manager
+
+    config_file = tmp_path / "config.yaml"
+    env_file = tmp_path / ".env"
+    before_config = b"# Preserve this comment\nllm:\n  temperature: 0.2\n"
+    before_env = b"PEXELS_API_KEY=original-pexels-key\n"
+    config_file.write_bytes(before_config)
+    env_file.write_bytes(before_env)
+    monkeypatch.setenv("PEXELS_API_KEY", "original-pexels-key")
+    real_write = settings_manager.atomic_write
+
+    def fail_env_write(path: Path, contents: str | bytes) -> Path:
+        if path == env_file:
+            raise OSError("simulated persistence failure")
+        return real_write(path, contents)
+
+    monkeypatch.setattr(settings_manager, "atomic_write", fail_env_write)
+    with pytest.raises(OSError, match="simulated persistence failure"):
+        apply_settings_update(
+            {
+                "llm": {"temperature": 0.3},
+                "secrets": {"pexels_api_key": "replacement-pexels-key"},
+            },
+            config_path=config_file,
+            env_path=env_file,
+        )
+
+    assert config_file.read_bytes() == before_config
+    assert env_file.read_bytes() == before_env
+    assert os.environ["PEXELS_API_KEY"] == "original-pexels-key"

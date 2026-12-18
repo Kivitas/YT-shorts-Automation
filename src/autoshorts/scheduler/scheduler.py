@@ -30,6 +30,7 @@ from autoshorts.uploader.handoff import (
     has_paid_promotion,
     publication_lock,
     published_video_url,
+    require_youtube_uploader,
     select_job_uploader,
     track_remote_upload,
 )
@@ -291,7 +292,7 @@ class SpreadScheduler:
         self.state_manager.set_scheduler_paused(False)
         logger.info("Scheduler resumed.")
 
-    def upload_now(self, job_id: str) -> UploadResult:
+    def upload_now(self, job_id: str, *, require_youtube: bool = False) -> UploadResult:
         """Force-dispatch a queued upload immediately, strictly respecting caps."""
         now = self.clock()
 
@@ -311,7 +312,7 @@ class SpreadScheduler:
         if blocker:
             raise UploadError(blocker)
         mode = getattr(job, "upload_mode", None) or self._upload_mode()
-        if mode != "local" and not self.quota_tracker.can_upload():
+        if mode not in ("local", "studio") and not self.quota_tracker.can_upload():
             raise SchedulerQuotaError(
                 "Cannot upload now: Upload quota bucket exhausted or reserved for retries."
             )
@@ -325,7 +326,7 @@ class SpreadScheduler:
         if not slot:
             raise AutoShortsError(f"Job {job_id} not found in pending scheduler queue.")
 
-        return self._dispatch_slot(slot)
+        return self._dispatch_slot(slot, require_youtube=require_youtube)
 
     # -------------------------------------------------------------------------
     # Catch-Up Logic After PC Sleep / Wake
@@ -478,7 +479,9 @@ class SpreadScheduler:
             )
         ]
 
-    def _dispatch_slot(self, slot: dict[str, Any]) -> UploadResult:
+    def _dispatch_slot(
+        self, slot: dict[str, Any], *, require_youtube: bool = False
+    ) -> UploadResult:
         """Internal worker method to upload and record results for a slot."""
         job_id = slot["job_id"]
         with publication_lock(job_id):
@@ -486,13 +489,23 @@ class SpreadScheduler:
             blocker = automatic_upload_blocker(job, default_upload_mode=self._upload_mode())
             if blocker:
                 raise UploadError(blocker)
+            uploader = select_job_uploader(
+                getattr(job, "upload_mode", None),
+                self.uploader,
+                self.settings or self.config,
+                self.quota_tracker,
+            )
+            if require_youtube:
+                require_youtube_uploader(job, default_mode=self._upload_mode(), uploader=uploader)
             slot_id = slot.get("id") or job_id
             claim = getattr(self.state_manager, "claim_scheduled_slot", None)
             if claim is not None and not claim(slot_id):
                 raise SchedulerClaimError(f"Job {job_id} queue slot is no longer available.")
-            return self._dispatch_slot_locked(slot)
+            return self._dispatch_slot_locked(slot, uploader)
 
-    def _dispatch_slot_locked(self, slot: dict[str, Any]) -> UploadResult:
+    def _dispatch_slot_locked(
+        self, slot: dict[str, Any], uploader_to_use: Uploader
+    ) -> UploadResult:
         job_id = slot["job_id"]
         video_path = Path(slot["video_path"])
         title = slot["title"]
@@ -521,12 +534,6 @@ class SpreadScheduler:
         )
 
         paid = has_paid_promotion(job)
-        uploader_to_use = select_job_uploader(
-            getattr(job, "upload_mode", None),
-            self.uploader,
-            self.settings or self.config,
-            self.quota_tracker,
-        )
         fell_back_to_studio = False
         effective_privacy = privacy
 

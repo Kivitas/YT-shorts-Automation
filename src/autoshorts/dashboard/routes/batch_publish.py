@@ -14,8 +14,14 @@ from autoshorts.core.exceptions import AutoShortsError
 from autoshorts.core.job_lock import JobLockedError, job_lock
 from autoshorts.core.models import Job, JobStatus
 from autoshorts.dashboard._shared import logger
-from autoshorts.uploader.handoff import approved_video, automatic_upload_blocker
-from autoshorts.uploader.local_exporter import LocalExportUploader
+from autoshorts.scheduler.scheduler import SchedulerClaimError
+from autoshorts.uploader.handoff import (
+    YouTubeUploadUnavailable,
+    approved_video,
+    automatic_upload_blocker,
+    require_youtube_uploader,
+    select_job_uploader,
+)
 
 Scope = Literal["shorts", "videos", "all"]
 ELIGIBLE_STATES = {JobStatus.READY_FOR_REVIEW, JobStatus.SCHEDULED}
@@ -34,18 +40,20 @@ def register_batch_publish(
     active: str | None = None
 
     def blocker(job: Job) -> str | None:
-        mode = getattr(getattr(getattr(pipe, "config", cfg), "upload", None), "mode", None)
-        if (job.upload_mode or mode) not in ("api", "youtube", "studio"):
-            return "Choose a YouTube upload mode."
-        if job.upload_mode not in ("api", "studio") and isinstance(
-            pipe.scheduler.uploader, LocalExportUploader
-        ):
-            return "Connect a YouTube uploader in Settings."
+        config = getattr(pipe, "config", cfg)
+        mode = config.upload.mode
         reason = automatic_upload_blocker(job, default_upload_mode=mode)
         if reason:
             return reason
         if approved_video(job) is None:
             return "Render the clip before publishing."
+        uploader = select_job_uploader(
+            job.upload_mode, pipe.scheduler.uploader, config, pipe.quota_tracker
+        )
+        try:
+            require_youtube_uploader(job, default_mode=mode, uploader=uploader)
+        except YouTubeUploadUnavailable as exc:
+            return str(exc)
         return None
 
     def candidates(scope: Scope) -> tuple[list[Job], int]:
@@ -92,12 +100,13 @@ def register_batch_publish(
                                     raise AutoShortsError(
                                         "The upload limit has been reached. Unsent clips remain in the queue."
                                     )
-                                if not pipe.quota_tracker.can_upload():
+                                mode = job.upload_mode or getattr(pipe, "config", cfg).upload.mode
+                                if mode != "studio" and not pipe.quota_tracker.can_upload():
                                     raise AutoShortsError(
                                         "The upload quota is unavailable. Unsent clips remain in the queue."
                                     )
                                 pipe._run_schedule_upload(job)
-                            result = scheduler.upload_now(job_id)
+                            result = scheduler.upload_now(job_id, require_youtube=True)
                             outcome = {
                                 "job_id": job_id,
                                 "status": "exported"
@@ -113,6 +122,8 @@ def register_batch_publish(
                         "status": "skipped",
                         "detail": "The clip is being processed.",
                     }
+                except (SchedulerClaimError, YouTubeUploadUnavailable) as exc:
+                    outcome = {"job_id": job_id, "status": "skipped", "detail": str(exc)}
                 outcomes.append(outcome)
                 update(batch_id, results=outcomes.copy())
         except AutoShortsError as exc:

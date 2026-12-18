@@ -16,6 +16,7 @@ import contextlib
 import dataclasses
 import logging
 import os
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -139,9 +140,6 @@ class FfmpegBackend:
     """Plain FFmpeg composition with ASS captions (the historical default pipeline)."""
 
     method = RenderMethod.FFMPEG
-    # Mocked compositors in tests return paths without writing files; the real compositor
-    # raises on failure, so the dispatcher does not insist on the file here.
-    strict_output = False
 
     def __init__(self, compositor: Any) -> None:
         self.compositor = compositor
@@ -308,40 +306,27 @@ def _captioned_name(path: Path) -> Path:
     return path.with_name(f"{path.stem}_captioned{path.suffix}")
 
 
-def _cleanup_partial(request: RenderRequest, existed_before: bool, captioned_existed: bool) -> None:
-    """Delete only files THIS attempt created; anything that pre-existed is left alone."""
-    out = request.output_path
-    targets: list[Path] = []
-    if not captioned_existed:
-        targets.append(_captioned_name(out))
-    if not existed_before:
-        targets.append(out)
-    for target in targets:
-        with contextlib.suppress(OSError):
-            target.unlink(missing_ok=True)
-
-
-def _cleanup_attempt(
-    request: RenderRequest, tmp: Path | None, existed_before: bool, captioned_existed: bool
-) -> None:
-    if tmp is not None:  # request.output_path is the temp file: always ours to delete
-        _cleanup_partial(request, False, False)
-    else:
-        _cleanup_partial(request, existed_before, captioned_existed)
-
-
 def _promote_temp(result: RenderResult, tmp: Path, final: Path) -> None:
-    """Atomically move a temp render over ``final`` (and its ``_captioned`` sibling)."""
-    produced = Path(result.output_path)
-    if produced == tmp:
-        os.replace(tmp, final)
-        result.output_path = final
-    elif produced == _captioned_name(tmp):
+    """Publish complete files from a backend's private staging directory."""
+    produced = Path(result.output_path).resolve()
+    if produced == _captioned_name(tmp):
         target = _captioned_name(final)
         os.replace(produced, target)
-        result.output_path = target
-        if tmp.is_file():  # keep the un-captioned base current too (previews are cut from it)
-            os.replace(tmp, final)
+        if _output_ok(tmp):  # keep the uncaptioned base available for previews
+            try:
+                os.replace(tmp, final)
+            except OSError:
+                logger.warning(
+                    "Captioned render published; could not update preview base %s",
+                    final,
+                    exc_info=True,
+                )
+    elif produced != tmp:
+        raise RenderFailedError("Backend returned an output outside its requested render paths")
+    else:
+        target = final
+        os.replace(produced, target)
+    result.output_path = target
 
 
 def render_with_fallback(
@@ -382,32 +367,29 @@ def render_with_fallback(
             attempts.append((candidate, "unavailable: backend not ready on this machine"))
             logger.info("Render %s: %s unavailable, trying next", request.job_id, candidate.value)
             continue
-        out = request.output_path
-        existed_before = out.exists()
-        captioned_existed = _captioned_name(out).exists()
-        # A render that replaces an existing master is written next to it and swapped in only
-        # on success, so a crash mid-render can never leave the previous output corrupted.
-        tmp = out.with_name(f"{out.stem}.rendering{out.suffix}") if existed_before else None
-        attempt_request = dataclasses.replace(request, output_path=tmp) if tmp else request
         try:
-            slot = limiter.slot(candidate) if limiter else contextlib.nullcontext()
-            with slot:
-                result = backend.render(attempt_request)
-            if getattr(backend, "strict_output", True) and not _output_ok(Path(result.output_path)):
-                raise RenderFailedError(f"{candidate.value} produced no valid output file")
-            if tmp is not None:
+            out = request.output_path
+            out.parent.mkdir(parents=True, exist_ok=True)
+            # Render on the destination filesystem, with a fresh directory for each attempt.
+            # TemporaryDirectory also cleans up after an interruption such as Ctrl+C.
+            with tempfile.TemporaryDirectory(prefix=".rendering-", dir=out.parent) as attempt_dir:
+                tmp = Path(attempt_dir).resolve() / out.name
+                attempt_request = dataclasses.replace(request, output_path=tmp)
+                slot = limiter.slot(candidate) if limiter else contextlib.nullcontext()
+                with slot:
+                    result = backend.render(attempt_request)
+                if not _output_ok(Path(result.output_path)):
+                    raise RenderFailedError(f"{candidate.value} produced no valid output file")
                 _promote_temp(result, tmp, out)
         except RenderUnavailableError as exc:
             attempts.append((candidate, f"unavailable: {exc}"))
             logger.info("Render %s: %s unavailable: %s", request.job_id, candidate.value, exc)
-            _cleanup_attempt(attempt_request, tmp, existed_before, captioned_existed)
             continue
         except Exception as exc:  # every failure falls through to the next method
             attempts.append((candidate, f"failed: {exc}"))
             logger.warning(
                 "Render %s: %s failed: %s", request.job_id, candidate.value, exc, exc_info=True
             )
-            _cleanup_attempt(attempt_request, tmp, existed_before, captioned_existed)
             continue
         attempts.append((candidate, None))
         result.attempts = attempts

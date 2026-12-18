@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import inspect
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 
 from autoshorts.dashboard._shared import (
     logger,
@@ -23,7 +25,7 @@ from autoshorts.dashboard.schemas import (
 )
 
 
-def register_longform(app: FastAPI, *, _stream_video_range: Any, cfg: Any, state_mgr: Any) -> None:
+def register_longform(app: FastAPI, *, cfg: Any, state_mgr: Any) -> None:
     """Routes for the longform area (moved verbatim from create_app)."""
 
     @app.get("/api/longform/genres")
@@ -562,23 +564,25 @@ def register_longform(app: FastAPI, *, _stream_video_range: Any, cfg: Any, state
             }
 
     @app.get("/api/wojak/stream/{filename}")
-    async def stream_wojak_video(
-        filename: str, dir: str | None = None, request: Request = None
-    ) -> Response:
+    async def stream_wojak_video(filename: str, dir: str | None = None) -> FileResponse:
         """Stream a rendered Wojak video file."""
         from autoshorts.core.paths import get_output_dir, get_work_dir
 
-        if dir:
-            p = get_work_dir() / dir / filename
+        if Path(filename).name != filename or Path(filename).suffix.lower() != ".mp4":
+            raise HTTPException(status_code=404, detail="Rendered video not found.")
+
+        work_root = get_work_dir().resolve()
+        if dir is not None:
+            if not dir or dir == ".." or Path(dir).name != dir:
+                raise HTTPException(status_code=404, detail="Rendered video not found.")
+            folders = [work_root / dir]
         else:
-            p = get_output_dir() / filename
+            folders = [get_output_dir().resolve(), *sorted(work_root.iterdir())]
 
-        if not p.is_file():
-            # Check work directory
-            candidates = list(get_work_dir().glob(f"*/{filename}"))
-            if candidates:
-                p = candidates[0]
-            else:
-                raise HTTPException(status_code=404, detail=f"File {filename} not found")
-
-        return _stream_video_range(p, request)
+        for folder in folders:
+            path = folder / filename
+            if folder.is_symlink() or path.is_symlink():
+                continue
+            if path.is_file():
+                return FileResponse(path, media_type="video/mp4")
+        raise HTTPException(status_code=404, detail="Rendered video not found.")

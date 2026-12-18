@@ -7,6 +7,7 @@ OAuth client credentials verification and authorization flow, and sanitized payl
 from __future__ import annotations
 
 import copy
+import hmac
 import json
 import logging
 import os
@@ -18,7 +19,7 @@ from typing import Any
 
 import yaml
 
-from autoshorts.core.config import Settings, load_config
+from autoshorts.core.config import Settings, read_config_file
 from autoshorts.core.logging_setup import register_secret
 from autoshorts.core.models import ChannelProfile
 from autoshorts.core.paths import PROJECT_ROOT, atomic_write, get_config_dir, get_data_dir
@@ -29,7 +30,7 @@ logger = logging.getLogger("autoshorts.settings_manager")
 # YouTube OAuth State
 # -----------------------------------------------------------------------------
 
-_OAUTH_LOCK = threading.Lock()
+_OAUTH_LOCK = threading.RLock()
 _ACTIVE_OAUTH_SERVER: Any = None
 YOUTUBE_OAUTH_STATE: dict[str, Any] = {
     "status": "idle",
@@ -87,6 +88,7 @@ def mask_secret(value: str | None) -> str:
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Inside a double-quoted .env value, only \\ and \" are escapes (same as python-dotenv).
 _ENV_DQ_ESCAPE_RE = re.compile(r'\\(["\\])')
+_ENV_LOCK = threading.Lock()
 
 
 def _format_env_line(key: str, value: str) -> str:
@@ -125,60 +127,45 @@ def update_env_file(
     env_path: Path | str | None,
     updates: Mapping[str, str | None],
 ) -> None:
-    """Safely update key-value pairs in .env file atomically, updating os.environ and registering secrets."""
+    """Persist .env updates before making them visible in the running process."""
     target = Path(env_path).resolve() if env_path else (PROJECT_ROOT / ".env")
-    lines: list[str] = []
-    existing_keys: set[str] = set()
-
-    if target.is_file():
-        try:
-            content = target.read_text(encoding="utf-8")
-            lines = content.splitlines()
-        except Exception as e:
-            logger.warning("Failed to read existing env file %s: %s", target, e, exc_info=True)
-            lines = []
-
-    # Reject anything that could start a new line in the .env file, before touching anything.
-    for k, v in updates.items():
-        if not _ENV_KEY_RE.match(k):
-            raise ValueError(f"Invalid environment variable name: {k!r}")
-        if v is not None and ("\n" in str(v) or "\r" in str(v)):
-            raise ValueError(f"Value for {k} must not contain newline characters.")
-
-    # Clean updates: discard masked strings or empty updates
     clean_updates: dict[str, str] = {}
-    for k, v in updates.items():
-        if v is not None:
-            val_str = str(v).strip()
-            if "•" in val_str or not val_str:
-                continue
-            clean_updates[k] = val_str
-            os.environ[k] = val_str
-            register_secret(val_str)
+    for key, value in updates.items():
+        if not _ENV_KEY_RE.fullmatch(key):
+            raise ValueError(f"Invalid environment variable name: {key!r}")
+        if value is None:
+            continue
+        value = str(value)
+        if "\n" in value or "\r" in value:
+            raise ValueError(f"Value for {key} must not contain newline characters.")
+        if "\0" in value:
+            raise ValueError(f"Value for {key} must not contain a null character.")
+        if value.strip() and "•" not in value:
+            clean_updates[key] = value.strip()
 
     if not clean_updates:
         return
 
-    new_lines: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#") and "=" in stripped:
-            k, _ = stripped.split("=", 1)
-            k = k.strip()
-            existing_keys.add(k)
-            if k in clean_updates:
-                new_lines.append(_format_env_line(k, clean_updates[k]))
-            else:
-                new_lines.append(line)
-        else:
-            new_lines.append(line)
+    with _ENV_LOCK:
+        try:
+            lines = target.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            lines = []
 
-    for k, val in clean_updates.items():
-        if k not in existing_keys:
-            new_lines.append(_format_env_line(k, val))
+        remaining = clean_updates.copy()
+        for index, line in enumerate(lines):
+            if line.lstrip().startswith("#") or "=" not in line:
+                continue
+            key = line.split("=", 1)[0].strip().removeprefix("export ").strip()
+            if key in clean_updates:
+                lines[index] = _format_env_line(key, clean_updates[key])
+                remaining.pop(key, None)
+        lines.extend(_format_env_line(key, value) for key, value in remaining.items())
 
-    out_text = "\n".join(new_lines) + "\n"
-    atomic_write(target, out_text)
+        atomic_write(target, "\n".join(lines) + "\n")
+        os.environ.update(clean_updates)
+        for value in clean_updates.values():
+            register_secret(value)
 
 
 # -----------------------------------------------------------------------------
@@ -452,112 +439,107 @@ def start_youtube_oauth_session(
 
     if not ensure_client_secret_file(c_path):
         err_msg = f"Client secret file not found: {c_path}"
-        update_youtube_oauth_state("error", err_msg, err_msg)
+        with _OAUTH_LOCK:
+            if _ACTIVE_OAUTH_SERVER is None:
+                update_youtube_oauth_state("error", err_msg, err_msg)
         raise FileNotFoundError(err_msg)
 
     from google_auth_oauthlib.flow import InstalledAppFlow
 
-    with _OAUTH_LOCK:
-        if _ACTIVE_OAUTH_SERVER is not None:
-            try:
-                _ACTIVE_OAUTH_SERVER.server_close()
-            except Exception:
-                logger.debug("Ignored error", exc_info=True)
-            _ACTIVE_OAUTH_SERVER = None
-
     flow = InstalledAppFlow.from_client_secrets_file(str(c_path), scopes=eff_scopes)
-    result: dict[str, Any] = {"done": False, "code": None, "error": None}
+    result: dict[str, str] = {}
 
     class _QuietHandler(WSGIRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             pass
 
     def _wsgi_app(environ: dict[str, Any], start_response: Any) -> list[bytes]:
-        path_info = environ.get("PATH_INFO", "/")
+        path_info = environ.get("PATH_INFO")
         if path_info == "/favicon.ico":
             start_response("204 No Content", [])
             return [b""]
+        headers = [("Content-Type", "text/plain; charset=utf-8"), ("Cache-Control", "no-store")]
+        if path_info != "/" or environ.get("REQUEST_METHOD") != "GET":
+            start_response("404 Not Found", headers)
+            return [b"OAuth callback not found."]
 
-        qs = parse_qs(environ.get("QUERY_STRING", ""))
-        if "error" in qs:
-            result["error"] = qs["error"][0]
-            result["done"] = True
-            start_response("400 Bad Request", [("Content-Type", "text/html; charset=utf-8")])
-            return [
-                b"<html><body style='font-family:sans-serif;text-align:center;padding:60px;background:#0f172a;color:#f8fafc;'>"
-                b"<h2 style='color:#f87171;'>Authorization Failed</h2>"
-                b"<p>You can close this tab and return to AutoShorts.</p></body></html>"
-            ]
+        qs = parse_qs(environ.get("QUERY_STRING", ""), keep_blank_values=True)
+        states = qs.get("state", [])
+        if len(states) != 1 or not hmac.compare_digest(states[0].encode(), expected_state.encode()):
+            start_response("400 Bad Request", headers)
+            return [b"OAuth response did not match the active sign-in request."]
 
-        if "code" in qs:
-            result["code"] = qs["code"][0]
-            result["done"] = True
-            start_response("200 OK", [("Content-Type", "text/html; charset=utf-8")])
-            return [
-                b"<html><body style='font-family:sans-serif;text-align:center;padding:60px;background:#0f172a;color:#f8fafc;'>"
-                b"<h2 style='color:#4ade80;'>&#10004; YouTube Authorized!</h2>"
-                b"<p>AutoShorts received your token. You can close this tab now.</p>"
-                b"<script>setTimeout(()=>window.close(), 1500);</script></body></html>"
-            ]
+        responses = [(key, value) for key in ("code", "error") for value in qs.get(key, [])]
+        if len(responses) != 1 or not responses[0][1]:
+            start_response("400 Bad Request", headers)
+            return [b"OAuth response was incomplete."]
 
-        start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8")])
-        return [b"Waiting for Google OAuth callback..."]
+        key, value = responses[0]
+        result[key] = value
+        if key == "error":
+            start_response("400 Bad Request", headers)
+            return [b"Google declined the sign-in. Return to AutoShorts for details."]
+
+        start_response("200 OK", headers)
+        return [b"Google sign-in response received. Return to AutoShorts to check the connection."]
 
     server = make_server("127.0.0.1", 0, _wsgi_app, handler_class=_QuietHandler)
     server.timeout = 1.0
     port = server.server_address[1]
     flow.redirect_uri = f"http://localhost:{port}/"
-    auth_url, _state = flow.authorization_url(access_type="offline", prompt="consent")
+    try:
+        auth_url, expected_state = flow.authorization_url(access_type="offline", prompt="consent")
+    except Exception:
+        server.server_close()
+        raise
 
     with _OAUTH_LOCK:
         _ACTIVE_OAUTH_SERVER = server
+        update_youtube_oauth_state(
+            "running",
+            "Google OAuth consent ready. Complete sign-in in the opened browser tab.",
+            auth_url=auth_url,
+        )
 
-    update_youtube_oauth_state(
-        "running",
-        "Google OAuth consent ready. Complete sign-in in the opened browser tab.",
-        None,
-        auth_url=auth_url,
-    )
+    def _report_oauth_error(message: str) -> None:
+        with _OAUTH_LOCK:
+            if _ACTIVE_OAUTH_SERVER is server:
+                update_youtube_oauth_state("error", message, message)
 
     def _listen() -> None:
         global _ACTIVE_OAUTH_SERVER
         deadline = time.monotonic() + timeout_sec
         try:
-            while not result["done"] and time.monotonic() < deadline:
+            while not result and time.monotonic() < deadline:
                 with _OAUTH_LOCK:
                     if _ACTIVE_OAUTH_SERVER is not server:
                         return
                 server.handle_request()
 
-            if result["error"]:
-                err_msg = f"Google OAuth denied: {result['error']}"
-                update_youtube_oauth_state("error", err_msg, err_msg)
+            if "error" in result:
+                _report_oauth_error(f"Google OAuth denied: {result['error']}")
                 return
 
-            if not result["code"]:
-                err_msg = "OAuth authorization timed out waiting for Google sign-in."
-                update_youtube_oauth_state("error", err_msg, err_msg)
+            if "code" not in result:
+                _report_oauth_error("OAuth authorization timed out waiting for Google sign-in.")
                 return
 
-            flow.fetch_token(code=result["code"])
-            creds = flow.credentials
-            t_path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(t_path, creds.to_json())
-            update_youtube_oauth_state(
-                "authorized",
-                "Successfully authorized YouTube Data API v3.",
-                None,
-                auth_url=None,
-            )
+            flow.fetch_token(code=result["code"], timeout=15)
+            with _OAUTH_LOCK:
+                if _ACTIVE_OAUTH_SERVER is not server:
+                    return
+                atomic_write(t_path, flow.credentials.to_json())
+                update_youtube_oauth_state(
+                    "authorized", "Successfully authorized YouTube Data API v3."
+                )
             if callable(on_authorized):
                 try:
                     on_authorized()
                 except Exception as cb_err:
                     logger.warning("Post-OAuth callback error: %s", cb_err, exc_info=True)
         except Exception as exc:
-            err_msg = str(exc)
-            logger.error("OAuth flow failed: %s", err_msg, exc_info=True)
-            update_youtube_oauth_state("error", f"OAuth flow failed: {err_msg}", err_msg)
+            logger.error("YouTube OAuth flow failed (%s)", type(exc).__name__)
+            _report_oauth_error("Could not complete Google sign-in. Start authorization again.")
         finally:
             try:
                 server.server_close()
@@ -794,41 +776,29 @@ def apply_settings_update(
     )
     target_env = Path(env_path).resolve() if env_path else (PROJECT_ROOT / ".env")
 
-    # Read existing YAML
-    raw_yaml: dict[str, Any] = {}
-    if target_config.is_file():
-        try:
-            with open(target_config, encoding="utf-8") as f:
-                loaded = yaml.safe_load(f)
-                if isinstance(loaded, dict):
-                    raw_yaml = loaded
-        except Exception as e:
-            logger.warning("Failed to load config at %s: %s", target_config, e, exc_info=True)
+    raw_yaml, original_bytes = read_config_file(target_config)
     original_yaml = copy.deepcopy(raw_yaml)
 
-    # 1. Process and update secrets in .env
+    # Collect secrets from the established dashboard payload shapes.
     env_updates: dict[str, str] = {}
-    secrets_dict = payload.get("secrets")
-    if isinstance(secrets_dict, dict):
+    nested = payload.get("secrets")
+    secrets = nested if isinstance(nested, dict) else {}
+    for source in (secrets, payload):
         for skey, env_key in [
             ("gemini_api_key", "GEMINI_API_KEY"),
             ("openrouter_api_key", "OPENROUTER_API_KEY"),
             ("youtube_api_key", "YOUTUBE_API_KEY"),
             ("local_gguf_path", "LOCAL_GGUF_PATH"),
         ]:
-            val = secrets_dict.get(skey)
-            if val and isinstance(val, str) and "•" not in val and val.strip():
-                env_updates[env_key] = val.strip()
+            value = source.get(skey)
+            if isinstance(value, str) and value.strip() and "•" not in value:
+                env_updates[env_key] = value
 
-    for skey, env_key in [
-        ("gemini_api_key", "GEMINI_API_KEY"),
-        ("openrouter_api_key", "OPENROUTER_API_KEY"),
-        ("youtube_api_key", "YOUTUBE_API_KEY"),
-        ("local_gguf_path", "LOCAL_GGUF_PATH"),
-    ]:
-        val = payload.get(skey)
-        if val and isinstance(val, str) and "•" not in val and val.strip():
-            env_updates[env_key] = val.strip()
+    for env_key in ("EACHLABS_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY"):
+        for alias in (env_key.lower(), env_key):
+            value = secrets.get(alias, payload.get(alias))
+            if isinstance(value, str) and value.strip() and "•" not in value:
+                env_updates[env_key] = value
 
     # 2. Process subsystem sections into YAML dictionary. .env is written only after the
     # merged YAML validates (below), so a rejected save changes neither file.
@@ -1018,29 +988,30 @@ def apply_settings_update(
     # (for example upload.mode "bogus") would otherwise stay in config.yaml and make the
     # next start fail in load_config.
     # Validate a copy: UploadConfig's before-validator writes into the dict it receives.
+    # BaseSettings accepts _env_file at runtime, but mypy's generated signature omits it.
     try:
-        Settings(**copy.deepcopy(raw_yaml))
+        Settings(**copy.deepcopy(raw_yaml), _env_file=target_env)  # type: ignore[call-arg]
     except Exception as e:
         raise ValueError(f"Settings were not saved: {e}") from e
 
-    if env_updates:
-        update_env_file(target_env, env_updates)
-
     # Rewrite config.yaml only when a value changed. yaml.safe_dump drops every comment,
     # so a no-op save must leave the hand-written file byte-identical.
-    if raw_yaml != original_yaml or not target_config.is_file():
-        out_yaml = yaml.safe_dump(raw_yaml, sort_keys=False)
-        atomic_write(target_config, out_yaml)
+    config_changed = raw_yaml != original_yaml or original_bytes is None
+    if config_changed:
+        atomic_write(target_config, yaml.safe_dump(raw_yaml, sort_keys=False))
 
-    # Reload new settings
-    new_settings = load_config(target_config)
-    # Ensure any non-model config fields remain accessible
-    if "subtitles" in raw_yaml and "style_preset" in raw_yaml["subtitles"]:
-        new_settings.subtitles.style_preset = raw_yaml["subtitles"]["style_preset"]
-    if "cleanup" in raw_yaml and "keep_final_days" in raw_yaml["cleanup"]:
-        new_settings.cleanup.keep_final_days = int(raw_yaml["cleanup"]["keep_final_days"])
+    try:
+        if env_updates:
+            update_env_file(target_env, env_updates)
+    except Exception:
+        if config_changed:
+            if original_bytes is None:
+                target_config.unlink(missing_ok=True)
+            else:
+                atomic_write(target_config, original_bytes)
+        raise
 
-    return new_settings
+    return Settings(**raw_yaml, _env_file=target_env)  # type: ignore[call-arg]
 
 
 # -----------------------------------------------------------------------------

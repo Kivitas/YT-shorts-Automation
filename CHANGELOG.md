@@ -17,10 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- PyTorch is installed through the optional forecasting extra, reducing the default Linux installation size.
 - Dashboard `app.js` split into ordered `static/js/*.js`; Wojak joke tables moved to JSON data files; swallowed exceptions now log tracebacks; ruff enforces S110; connectivity probe no longer treats blocked public DNS as offline (`AUTOSHORTS_CONNECTIVITY_PROBES`).
 
 ### Fixed
 
+- Failed render attempts preserve existing Shorts masters and longform outputs. Short previews fall back to the next available media file and support standard byte ranges when seeking.
+- The dashboard keeps the selected clip and its captions in sync with the latest job state. Bulk publishing checks the job's YouTube target before claiming its upload slot.
+- Settings validate proposed changes before applying them. YouTube OAuth callbacks must match the active sign-in session.
 - **Decision Maker, LayaRouter & SemIf heuristic scoring** (`decision/semif_engine.py`, `decision/orchestrator.py`, `decider/laya_router.py`): wired `LayaRouter` into `_heuristic_window_score`, `_format_hook_fallback`, and `_format_title_fallback`; added `_strip_leading_filler` to strip conversational openings (`"hey guys"`, `"welcome back"`, `"so basically"`, etc.) from fallback hooks and titles; updated `evaluate_heuristic` to reward numerical/statistical anchors and contrarian phrases while penalizing dangling trailing conjunctions/prepositions; and guarded `LayaRouter.patch_hook` against duplicate `"Stop scrolling:"` prefixes.
 - **Viral Maker & HookCriticAgent Mode A/B calibration** (`brain/specialists/hook_critic.py`, `brain/orchestrator.py`): `HookCriticAgent.evaluate_mode_a` now evaluates all `candidate_transcripts` and `candidate_windows` to switch to the argmax candidate when the initial slice scores `< 60.0`, computes adaptive window boundary shifts (`_suggest_window_shift`), rewards statistical/numeric hooks in `_compute_mode_b_score`, and prevents duplicate `"Stop scrolling:"` prefixes in `_fast_patch_hook`.
 - **Viral SEO Specialist & YouTube Shorts metadata builder** (`brain/specialists/viral_seo.py`, `uploader/metadata_builder.py`): updated `ViralSeoAgent._clamp_length` to truncate on word boundaries (`truncate_on_word`) while preserving `#Shorts` across all 3 A/B title variants; added `_to_pascal_hashtag` for clean PascalCase hashtags (`#AITech`, `#SelfImprovement`); extracted search tags from hooks and insights within `MAX_TAGS_SHORTS` (`<= 10` tags); and prevented duplicate interrogative (`"Why How ...?"`) or contrarian (`"The Truth About The Truth About ..."`) prefixes in `generate_title_variants`.

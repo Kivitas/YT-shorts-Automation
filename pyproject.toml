@@ -21,6 +21,8 @@ dependencies = [
     "google-genai>=0.1.1",
     "httpx>=0.27.2",
     "fastapi>=0.115.0",
+    # FileResponse provides byte ranges for video previews.
+    "starlette>=0.49.1",
     "uvicorn>=0.31.0",
     "pydantic>=2.9.2",
     "pydantic-settings>=2.5.2",
@@ -36,7 +38,6 @@ dependencies = [
     "av>=15,<19",
     # Facecam auto-detection for the cam_gameplay layout (media/cam_detect.py).
     "opencv-python-headless>=4.9.0,<5",
-    "torch>=2.1.0",
     "scipy>=1.11.0",
 ]
 

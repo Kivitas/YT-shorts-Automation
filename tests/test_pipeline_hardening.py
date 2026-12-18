@@ -738,7 +738,7 @@ def test_pipeline_laya_rhythm_engine_integration(tmp_path: Path, monkeypatch):
 
     def fake_compose(**kwargs):
         compositor_kwargs.update(kwargs)
-        out = tmp_path / "master.mp4"
+        out = Path(kwargs["output_path"])
         out.write_bytes(b"master")
         return out
 
