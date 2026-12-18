@@ -83,8 +83,21 @@ def _remotion_binary(project_dir: Path) -> Path:
 
 
 def is_remotion_ready(project_dir: Path = REMOTION_PROJECT_DIR) -> bool:
-    """True when the Remotion CLI is installed in the project."""
-    return _remotion_binary(project_dir).is_file()
+    """Check that the local CLI and renderer match the project's pinned versions."""
+    if not _remotion_binary(project_dir).is_file():
+        return False
+    try:
+        required = json.loads((project_dir / "package.json").read_text(encoding="utf-8"))[
+            "dependencies"
+        ]
+        for name in ("@remotion/cli", "remotion", "satori"):
+            package = project_dir / "node_modules" / name / "package.json"
+            actual = json.loads(package.read_text(encoding="utf-8"))["version"]
+            if actual != required[name]:
+                return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return True
 
 
 def _browser_executable() -> str | None:
@@ -268,8 +281,8 @@ def overlay_captions(
 ) -> Path:
     """Composite the transparent caption track over the finished Short. Audio is copied as-is."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    if Path(output_path).resolve() == Path(base_video).resolve():
-        raise RemotionRenderError("Caption overlay output must differ from the base video")
+    if output_path.resolve() in (base_video.resolve(), caption_track.resolve()):
+        raise RemotionRenderError("Caption overlay output must differ from its inputs")
 
     enc_args = (
         encoder_args
@@ -281,6 +294,7 @@ def overlay_captions(
         ffmpeg_path,
         "-y",
         "-hide_banner",
+        "-nostdin",
         "-loglevel",
         "error",
         "-i",
@@ -302,21 +316,19 @@ def overlay_captions(
         "copy",
         "-movflags",
         "+faststart",
-        str(output_path),
     ]
     try:
-        proc = run_command_with_cleanup(
-            cmd,
-            timeout=timeout_sec,
-        )
+        with TemporaryDirectory(prefix=".caption-overlay-", dir=output_path.parent) as directory:
+            staged = Path(directory).resolve() / output_path.name
+            proc = run_command_with_cleanup([*cmd, str(staged)], timeout=timeout_sec)
+            if proc.returncode != 0 or not staged.is_file() or staged.stat().st_size == 0:
+                tail = (proc.stderr or proc.stdout or "").strip()[-800:]
+                raise RemotionRenderError(
+                    f"Caption overlay failed (exit {proc.returncode}): {tail}"
+                )
+            staged.replace(output_path)
     except subprocess.TimeoutExpired as exc:
-        output_path.unlink(missing_ok=True)
         raise RemotionRenderError(f"Caption overlay timed out after {timeout_sec:.0f}s") from exc
-    except Exception as exc:
-        output_path.unlink(missing_ok=True)
+    except OSError as exc:
         raise RemotionRenderError(f"Caption overlay failed: {exc}") from exc
-    if proc.returncode != 0 or not output_path.is_file():
-        output_path.unlink(missing_ok=True)
-        tail = (proc.stderr or proc.stdout or "").strip()[-800:]
-        raise RemotionRenderError(f"Caption overlay failed (exit {proc.returncode}): {tail}")
     return output_path

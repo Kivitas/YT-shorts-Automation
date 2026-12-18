@@ -1705,7 +1705,7 @@ def test_remap_words_for_jump_cuts_frame_quantization():
 def test_remotion_overlay_captions_with_encoder_args_and_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    """Verify overlay_captions accepts encoder_args and cleans up output on failure."""
+    """Verify encoder arguments are forwarded and failed overlays preserve existing video."""
     from autoshorts.media.remotion_overlay import RemotionRenderError, overlay_captions
 
     base_vid = tmp_path / "base.mp4"
@@ -1713,6 +1713,7 @@ def test_remotion_overlay_captions_with_encoder_args_and_cleanup(
     cap_track = tmp_path / "caps.webm"
     cap_track.write_bytes(b"caps")
     out_vid = tmp_path / "final.mp4"
+    out_vid.write_bytes(b"previous render")
 
     captured_cmd = []
 
@@ -1722,7 +1723,7 @@ def test_remotion_overlay_captions_with_encoder_args_and_cleanup(
 
     def mock_run(cmd, timeout=900.0):
         captured_cmd.extend(cmd)
-        out_vid.write_bytes(b"corrupt")
+        Path(cmd[-1]).write_bytes(b"corrupt")
         return DummyProc()
 
     monkeypatch.setattr("autoshorts.media.remotion_overlay.run_command_with_cleanup", mock_run)
@@ -1737,8 +1738,8 @@ def test_remotion_overlay_captions_with_encoder_args_and_cleanup(
             encoder_args=custom_enc,
         )
 
-    # Output file was unlinked on error
-    assert not out_vid.exists()
+    assert out_vid.read_bytes() == b"previous render"
+    assert not list(tmp_path.glob(".caption-overlay-*"))
     assert "-c:v" in captured_cmd
     assert "h264_nvenc" in captured_cmd
 

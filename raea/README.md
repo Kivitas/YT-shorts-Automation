@@ -4,35 +4,40 @@
 [raea](https://github.com/shinyobjectz/raea) (Rust + Bevy, FSL-1.1 license). It is the
 primary renderer; the pipeline falls back to Remotion, then FFmpeg, when raea is missing or fails.
 
-## How raea was installed here (verified)
+## Install the pinned renderer
 
-On this Windows machine raea was installed from the release zip: downloaded, sha256-verified,
-and extracted to `~/.raea` (binary `~/.raea/bin/raea.exe`). The `curl | iex` installer was NOT
-run, PATH and `~/.claude` were not touched. Other options (review before running):
+Run this from the AutoShorts checkout.
 
-- macOS/Linux: `curl -fsSL https://raea.io/install | sh` (installs under `~/.raea`)
-- Windows 10/11 (VC++ Redistributable and a DirectX 12 or Vulkan GPU needed):
-  `irm https://raea.io/install.ps1 | iex`
-- From source: Rust stable + bun, then `cargo build --release -p raea-cli --no-default-features`
+```sh
+python scripts/install_render_tools.py raea
+```
 
-## How the backend finds it
+The installer downloads the Raea 0.2.0 release for Windows x86-64, Linux x86-64, or Apple
+Silicon macOS, verifies its SHA-256 digest, and installs it into `data/render-tools/raea`.
+On Linux, the release requires glibc 2.39 or newer, ALSA, fontconfig, and a Vulkan driver such as
+Mesa's software Vulkan driver. Keep the release's `bin` and `share` folders together when
+installing manually. [Raea 0.2.0 release](https://github.com/shinyobjectz/raea/releases/tag/v0.2.0)
 
-`RaeaBackend` (`src/autoshorts/media/raea_renderer.py`) looks, in order, at `raea.binary` in
-`config.yaml`, the `AUTOSHORTS_RAEA_BIN` env var, `raea` on `PATH`, then `~/.raea/bin`.
-`is_available()` is a cheap cached "binary exists" check. Set `raea.enabled: false` to skip it.
+The same script can install the pinned full FFmpeg 9.1 build with ffprobe on Linux and Windows
+(x86-64 and ARM64). On macOS, install FFmpeg through Homebrew and set `IMAGEIO_FFMPEG_EXE` to
+choose its executable explicitly. [Pinned FFmpeg build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-17-12-44)
+
+## How the backend finds Raea
+
+AutoShorts checks `raea.binary` in `config.yaml`, then `AUTOSHORTS_RAEA_BIN`, the project install,
+`PATH`, and `~/.raea/bin`. Availability checks only look for the executable. Raea 0.2.0 reports
+its version after a successful render. Set `raea.enabled: false` to skip this renderer.
 
 ## Facts verified against the real binary
 
-- **No `--version` flag** (it is refused). Nothing is probed; `raea guide` / `raea --help` work.
-- **Sources with B-frames are REFUSED** ("use an edit mezzanine") and **ProRes/.mov is REFUSED**
-  ("no video track"). H.264 mp4 with `-bf 0` (or all-intra `-g 1`) works.
-  So the backend first builds an *edit mezzanine* for the source, the cam file and the
+- Raea 0.2.0 accepts B-frames. To keep trims and frame timing consistent and support older Raea
+  releases, the backend first builds a common intermediate for the source, the camera file and the
   background in the job work dir: `libx264 -bf 0 -g 30 -pix_fmt yuv420p`, AAC audio (source only),
   constant fps, long edge capped at 2560, trimmed to the EDL window (`start_sec`/`duration_sec`),
   cached per (path, mtime, size, window). Originals are never modified; the work dir is deleted.
   Segment times in the props are relative to the trimmed mezzanine.
-- **Startup is slow**: ~15-30s even for a 2s clip, and about 0.25s per frame with two videos
-  (decode bound). Timeout = `max(120, clip_sec * timeout_sec_per_clip_sec + 60)`.
+- A cold start with software Vulkan can take over a minute. The render timeout is
+  `max(180, clip_sec * timeout_sec_per_clip_sec + 90)` seconds.
 - `<Video>` honours `objectFit`, `objectPosition`, `filter: blur()`, `transform: scaleX(-1)`,
   and `overflow: hidden` / `borderRadius` clipping on a parent. Without an explicit `objectFit` it
   stretched, so `short.tsx` sizes the video exactly (cover/contain/crop-rect math in Python,
@@ -78,5 +83,5 @@ and render that file (stage a `media/` folder next to it).
 ## Tests
 
 `tests/test_raea_renderer.py` fakes the binary. `tests/test_raea_integration.py` runs the real
-raea (skipped when it is not installed): ~40s for a split layout from a B-frame source, a
-`cam_gameplay` layout from a ProRes `.mov`, and the REFUSED error path.
+raea (skipped when it is not installed) with a B-frame source, a ProRes `.mov` camera crop, and
+an invalid composition to verify error reporting and cleanup.

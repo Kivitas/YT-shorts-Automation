@@ -11,11 +11,14 @@ a timeout marks the encoder unavailable and logs one message naming it and the r
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
+
+from autoshorts.core.paths import RENDER_TOOLS_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +76,15 @@ def clear_hardware_encoder_cache() -> None:
 
 
 def get_ffmpeg_path() -> str:
-    """Resolve FFmpeg executable path.
+    """Use the explicit override, project install, bundled FFmpeg or system binary."""
+    if override := os.environ.get("IMAGEIO_FFMPEG_EXE"):
+        if resolved := shutil.which(override):
+            return resolved
+    name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    managed = RENDER_TOOLS_DIR / "ffmpeg" / "bin" / name
+    if managed.is_file():
+        return str(managed)
 
-    Prefers the bundled imageio_ffmpeg build: it is the one the render paths are tested against.
-    A PATH ffmpeg (for example a winget full build) can lack fontconfig setup on Windows, and
-    text filters then crash. Falls back to ffmpeg on PATH, then to 'ffmpeg'.
-    """
     try:
         import imageio_ffmpeg
 
@@ -94,31 +100,19 @@ def get_ffmpeg_path() -> str:
 
 
 def get_ffprobe_path() -> str | None:
-    """Return a usable ffprobe executable, or None when none can be found.
-
-    Order: (a) `ffprobe` on PATH; (b) `ffprobe` / `ffprobe.exe` in the same directory as the
-    resolved ffmpeg binary (a full FFmpeg build ships both); (c) None. The imageio-ffmpeg
-    bundle ships only ffmpeg, so on such machines this returns None.
-    """
-    on_path = shutil.which("ffprobe")
-    if on_path:
-        return on_path
-
-    ffmpeg_resolved = get_ffmpeg_path()
-    ffmpeg_file = Path(ffmpeg_resolved)
+    """Prefer ffprobe from the same release as FFmpeg, with a system fallback."""
+    ffmpeg_file = Path(get_ffmpeg_path())
     if not ffmpeg_file.is_absolute():
-        located = shutil.which(ffmpeg_resolved)
-        if not located:
-            return None
-        ffmpeg_file = Path(located)
-    if not ffmpeg_file.is_file():
-        return None
+        if located := shutil.which(str(ffmpeg_file)):
+            ffmpeg_file = Path(located)
 
-    for name in ("ffprobe", "ffprobe.exe"):
-        candidate = ffmpeg_file.parent / name
-        if candidate.is_file():
-            return str(candidate)
-    return None
+    if ffmpeg_file.is_absolute() and ffmpeg_file.is_file():
+        names = ("ffprobe.exe", "ffprobe") if os.name == "nt" else ("ffprobe", "ffprobe.exe")
+        for name in names:
+            candidate = ffmpeg_file.parent / name
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which("ffprobe")
 
 
 def is_ffmpeg_available(ffmpeg_binary: str = "ffmpeg") -> bool:
@@ -141,7 +135,7 @@ def is_ffmpeg_available(ffmpeg_binary: str = "ffmpeg") -> bool:
 
 def is_ffprobe_available(ffprobe_binary: str = "ffprobe") -> bool:
     """Return True if the FFprobe binary is found and executable."""
-    resolved = shutil.which(ffprobe_binary)
+    resolved = get_ffprobe_path() if ffprobe_binary == "ffprobe" else shutil.which(ffprobe_binary)
     if not resolved:
         return False
     try:

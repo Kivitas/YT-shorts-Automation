@@ -157,15 +157,14 @@ fi
 
 # ----------------------------------------------------------------------------- Remotion (optional captions engine + longform sprites)
 REMOTION_DIR="$SCRIPT_DIR/remotion"
-SATORI_DIR="$REMOTION_DIR/node_modules/satori"
 SPRITE_PNG="$SCRIPT_DIR/assets/longform/sprites/navy_gradient.png"
 if [ -f "$REMOTION_DIR/package.json" ]; then
     REMOTION_READY=0
-    if [ -x "$REMOTION_DIR/node_modules/.bin/remotion" ] && [ -d "$SATORI_DIR" ]; then
+    if "$PYTHON_EXE" -c 'from autoshorts.media.remotion_overlay import is_remotion_ready; raise SystemExit(not is_remotion_ready())'; then
         REMOTION_READY=1
     elif command -v npm >/dev/null 2>&1; then
-        info "Installing the Remotion caption renderer and longform assets - one time..."
-        if (cd "$REMOTION_DIR" && npm install --no-audit --no-fund >/dev/null 2>&1); then
+        info "Installing the pinned Remotion caption renderer and longform assets..."
+        if (cd "$REMOTION_DIR" && npm ci --no-audit --no-fund >/dev/null 2>&1); then
             REMOTION_READY=1
             info "Downloading Remotion's headless browser - one time, about 100 MB..."
             (cd "$REMOTION_DIR" && npx remotion browser ensure >/dev/null 2>&1) \
@@ -196,7 +195,7 @@ if grep -qE '^GEMINI_API_KEY=[[:space:]]*$' .env; then
 fi
 
 # ----------------------------------------------------------------------------- FFmpeg (full build with ffprobe)
-if ! command -v ffprobe >/dev/null 2>&1; then
+if ! "$PYTHON_EXE" -c 'from autoshorts.media.encoder_probe import get_ffprobe_path; raise SystemExit(get_ffprobe_path() is None)'; then
     if [ "$IS_GITBASH" -eq 1 ] && command -v winget.exe >/dev/null 2>&1; then
         info "Installing full FFmpeg (with ffprobe) through winget - one time..."
         winget.exe install --id Gyan.FFmpeg --exact --silent --accept-package-agreements --accept-source-agreements >/dev/null 2>&1 \
@@ -225,7 +224,7 @@ case "$MODE" in
         echo "  Platform:   $OS ($(uname -m))"
         echo "  Python:     $("$PYTHON_EXE" --version 2>&1)"
         echo "  Port $PORT: $("$PYTHON_EXE" -c "import socket; s=socket.socket(); busy=s.connect_ex(('127.0.0.1', $PORT))==0; s.close(); print('in use' if busy else 'free')")"
-        "$PYTHON_EXE" -c "import shutil; print('  ffprobe:    ' + (shutil.which('ffprobe') or 'missing (slower durations)'))"
+        "$PYTHON_EXE" -c "from autoshorts.media.encoder_probe import get_ffprobe_path; print('  ffprobe:    ' + (get_ffprobe_path() or 'missing (slower durations)'))"
         "$PYTHON_EXE" -c "from pathlib import Path; print('  .env:       ' + ('present' if Path('.env').exists() else 'missing'))"
         "$PYTHON_EXE" -c "import glob; print('  Background clips: ' + str(len(glob.glob('assets/backgrounds/**/*.mp4', recursive=True))))"
         "$PYTHON_EXE" -c "import cv2; cv2.CascadeClassifier; print('  OpenCV:     ' + cv2.__version__ + ' - streamer-cam auto-detect ready')" 2>/dev/null \

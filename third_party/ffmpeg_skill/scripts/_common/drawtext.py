@@ -10,16 +10,78 @@ import shutil
 import subprocess
 from typing import Dict, List, Optional
 from _common.decision import escape_filter_path
-from _common.runner import STATE, _DRAWTEXT_PENDING, _drawtext_tmpdir, ffmpeg_exe, ffmpeg_release, ffmpeg_version
+from _common.runner import STATE, _DRAWTEXT_PENDING, _drawtext_tmpdir, ffmpeg_exe, ffmpeg_release, require_tool
+
+
+def _on_windows() -> bool:
+    return os.name == "nt"
+
+
+def _windows_short_path(path: str) -> "Optional[str]":
+    """The 8.3 short form of an existing Windows path, or None (not Windows, the call failed, or
+    the volume keeps no short names)."""
+    if not _on_windows():
+        return None
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        n = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
+    except (OSError, AttributeError, ValueError):
+        return None
+    return buf.value if 0 < n < len(buf) else None
+
+
+def drawtext_fontfile(path: str) -> str:
+    """`fontfile=<path>` for drawtext, with a path FreeType can open.
+
+    drawtext hands the path to FreeType, which opens it with the C runtime's ANSI fopen on
+    Windows: measured on the gyan.dev 9.0.2 build, a font under `compat dir ünïcode` fails to
+    load (drawtext falls back to fontconfig and the job dies with "could not parse fontconfig
+    pattern") while the same file under an ASCII directory loads, spaces and all. A non-ASCII
+    path on Windows is therefore given in its 8.3 short form, or, where the volume keeps no
+    short names, copied into this run's private drawtext directory under an ASCII name (recorded,
+    `font_path_copied`). Elsewhere the path is passed as it is. The original file is what a plan
+    binds, never the copy.
+    """
+    path = str(path)
+    if not _on_windows() or path.isascii() or not os.path.isfile(path):
+        # a missing file is left to ffmpeg's own error, as before: there is nothing to copy
+        return f"fontfile={escape_filter_path(path)}"
+    if os.path.isfile(path) and path not in STATE.plan_inputs:
+        STATE.plan_inputs.append(path)
+    short = _windows_short_path(path)
+    if short and short.isascii():
+        return f"fontfile={escape_filter_path(short, bind=False)}"
+    import hashlib
+    from _common.emit import record_fallback, warn
+    tmpdir = _drawtext_tmpdir(create=not STATE.dry_run)
+    if not tmpdir.isascii():
+        tmpdir = _windows_short_path(tmpdir) or tmpdir
+    st = os.stat(path)
+    # the path plus size and mtime: a font replaced in place during the run gets a new copy
+    key = f"{path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8")
+    name = "font_" + hashlib.sha1(key, usedforsecurity=False).hexdigest()[:16] + os.path.splitext(path)[1].lower()
+    copy = os.path.join(tmpdir, name)
+    if not copy.isascii():
+        warn(f"font: {path} is not an ASCII path and no ASCII copy could be placed; drawtext may "
+             "not open it on Windows (move the font to a folder named in ASCII)", "font_path_not_ascii", font=path)
+        return f"fontfile={escape_filter_path(path, bind=False)}"
+    if not STATE.dry_run and not os.path.exists(copy):
+        try:
+            shutil.copyfile(path, copy)
+        except OSError as e:
+            warn(f"font: could not copy {path} to an ASCII path ({e}); drawtext may not open it on "
+                 "Windows (move the font to a folder named in ASCII)", "font_path_not_ascii", font=path)
+            return f"fontfile={escape_filter_path(path, bind=False)}"
+    record_fallback(f"font: {path} is not an ASCII path, which drawtext cannot open on Windows; "
+                    f"drawing with a copy at {copy}", "font_path_copied", font=path, file=copy)
+    return f"fontfile={escape_filter_path(copy, bind=False)}"
 
 
 def drawtext_boxborderw(vertical: int, horizontal: int) -> str:
-    """drawtext's per-side `boxborderw=top|right|bottom|left` (and the two-value `v|h` form)
-    arrived in FFmpeg 6.1; 5.x and 6.0 reject the `|` with "Error setting option boxborderw"
-    (found by the FFmpeg 5.1.1 CI job, #146). Older builds get the larger single value."""
-    if ffmpeg_version() >= (6, 1):
-        return f"{vertical}|{horizontal}"
-    return str(max(vertical, horizontal))
+    """drawtext's per-side `boxborderw` in its two-value `v|h` form (FFmpeg 6.1+, the floor since
+    3.0.0; 2.x gave 5.x and 6.0 the larger single value, which they needed)."""
+    return f"{vertical}|{horizontal}"
 
 
 # --------------------------------------------------------------------------- shaping (1.15)
@@ -57,6 +119,17 @@ def drawtext_shaping() -> "Dict[str, bool]":
     _SHAPING_BUILD_CACHE.update({"fribidi": "--enable-libfribidi" in text,
                                  "harfbuzz": "--enable-libharfbuzz" in text})
     return dict(_SHAPING_BUILD_CACHE)
+
+
+def shaping_refusal(script: str) -> str:
+    """Why drawtext cannot draw `script` here, as the clause after "<Language> text": on any build
+    for the scripts harfbuzz reorders, on this build for Arabic and Hebrew, which a build with
+    fribidi draws (#402: both were refused as "on any ffmpeg build")."""
+    if script in BIDI_SCRIPTS:
+        return ("cannot be shaped by drawtext on this ffmpeg build (it was built without libfribidi, which "
+                "drawtext needs for right-to-left order and Arabic joining; a build with it draws this text)")
+    return ("cannot be shaped by drawtext on any ffmpeg build (the marks are reordered by harfbuzz, which "
+            "drawtext does not use)")
 
 
 def needs_shaping(script: str) -> bool:
@@ -119,9 +192,8 @@ def is_multiline(text: "Optional[str]") -> bool:
 
 def drawtext_center_align() -> str:
     """`:text_align=C` for a centred drawtext, so each line of a multi-line label is centred on
-    its own. The option arrived in FFmpeg 6.1 (5.x and 6.0 reject it); there the block is still
-    centred as a whole by its x expression, with its lines left-aligned inside it."""
-    return ":text_align=C" if ffmpeg_version() >= (6, 1) else ""
+    its own (FFmpeg 6.1+, the floor since 3.0.0)."""
+    return ":text_align=C"
 
 
 def drawtext_clean(text: "Optional[str]") -> str:
@@ -189,7 +261,7 @@ def drawtext_line_metrics(lines: "List[str]", font_opt: str, fontsize: int) -> "
                              f"y='print({-(1000 + i)},16)+print(text_w,16)+print(top_a,16)+print(bottom_d,16)+print(lh,16)'")
         if not chain:
             return out
-        cmd = [ffmpeg_exe("ffmpeg")[0] or "ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-f", "lavfi",
+        cmd = [require_tool("ffmpeg"), "-hide_banner", "-nostdin", "-v", "error", "-f", "lavfi",
                "-i", "color=c=black:s=16x16:r=1", "-frames:v", "1", "-vf", ",".join(chain), "-f", "null", "-"]
         try:
             flush_drawtext_textfiles(cmd)

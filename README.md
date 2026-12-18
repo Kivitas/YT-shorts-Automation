@@ -76,6 +76,10 @@ The Publish step supports local export, regular upload and scheduling, and a han
 
 Remotion can use Chromium or Chrome already on your `PATH`. Set the `AUTOSHORTS_REMOTION_BROWSER` environment variable to use a specific compatible browser executable.
 
+Run `npm --prefix remotion ci` to install Remotion 4.0.550 from the lockfile. The launchers also refresh outdated Remotion packages on startup.
+
+On supported platforms, run `python scripts/install_render_tools.py ffmpeg raea` to install the pinned FFmpeg 9.1 build and Raea 0.2.0 in the checkout. You can also install either tool separately. On macOS, use Homebrew for FFmpeg and set `IMAGEIO_FFMPEG_EXE` to the desired executable. [Raea setup and platform support](raea/README.md)
+
 Remotion caption presets control phrase breaks, legibility, and word animation. Raea and FFmpeg ease foreground punch-ins around the edit, while subtitle timing counts overlapping jump cuts only once.
 
 In **Studio → Source → Plan with your model**, use the configured API provider to plan a Short. Copy a reply to the draft or paste your own script. Choose **Render narration** for a captioned Short from your text or **Animate brief** for an animation, optionally starting with a slash command.

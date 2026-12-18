@@ -144,17 +144,19 @@ echo %C_GREEN%[ OK ]%C_RESET% OpenCV ready
 :opencv_done
 
 rem ----------------------------------------------------------------------------- Remotion (optional captions engine + longform sprites)
-set "REMOTION_BIN=%~dp0remotion\node_modules\.bin\remotion.cmd"
-set "SATORI_DIR=%~dp0remotion\node_modules\satori"
 set "SPRITE_PNG=%~dp0assets\longform\sprites\navy_gradient.png"
 set "REMOTION_READY=0"
 if not exist "%~dp0remotion\package.json" goto remotion_done
-if exist "!REMOTION_BIN!" if exist "%SATORI_DIR%" set "REMOTION_READY=1" & goto remotion_ready
+"%PYTHON_EXE%" -c "from autoshorts.media.remotion_overlay import is_remotion_ready; raise SystemExit(not is_remotion_ready())"
+if !ERRORLEVEL! equ 0 (
+    set "REMOTION_READY=1"
+    goto remotion_ready
+)
 where npm >nul 2>&1
 if !ERRORLEVEL! neq 0 goto remotion_no_node
-echo %C_CYAN%[INFO]%C_RESET% Installing the Remotion caption renderer and longform assets - one time...
+echo %C_CYAN%[INFO]%C_RESET% Installing the pinned Remotion caption renderer and longform assets...
 pushd "%~dp0remotion"
-call npm install --no-audit --no-fund >nul 2>&1
+call npm ci --no-audit --no-fund >nul 2>&1
 if !ERRORLEVEL! neq 0 (
     popd
     echo %C_YELLOW%[NOTE]%C_RESET% Remotion install failed; word captions fall back to the ASS engine.
@@ -194,7 +196,7 @@ if not defined GEMINI_VAL echo %C_YELLOW%[NOTE]%C_RESET% GEMINI_API_KEY is empty
 rem ----------------------------------------------------------------------------- FFmpeg (full build with ffprobe)
 set "WINGET_LINKS=%LOCALAPPDATA%\Microsoft\WinGet\Links"
 if exist "%WINGET_LINKS%\ffprobe.exe" set "PATH=%WINGET_LINKS%;%PATH%"
-where ffprobe >nul 2>&1
+"%PYTHON_EXE%" -c "from autoshorts.media.encoder_probe import get_ffprobe_path; raise SystemExit(get_ffprobe_path() is None)"
 if !ERRORLEVEL! equ 0 goto ffmpeg_ready
 where winget >nul 2>&1
 if !ERRORLEVEL! neq 0 goto ffmpeg_no_winget
@@ -248,8 +250,7 @@ exit /b !RC!
 echo Pre-flight diagnostics
 echo   Platform:   Windows %PROCESSOR_ARCHITECTURE%
 "%PYTHON_EXE%" -c "import sys; print('  Python:     ' + sys.version.split()[0])"
-where ffprobe >nul 2>&1
-if !ERRORLEVEL! equ 0 (echo   ffprobe:    found) else (echo   ffprobe:    missing ^(slower durations^))
+"%PYTHON_EXE%" -c "from autoshorts.media.encoder_probe import get_ffprobe_path; print('  ffprobe:    ' + (get_ffprobe_path() or 'missing'))"
 if exist ".env" (echo   .env:       present) else (echo   .env:       missing)
 "%PYTHON_EXE%" -c "import socket; s=socket.socket(); busy=s.connect_ex(('127.0.0.1', %PORT%))==0; s.close(); print('  Port %PORT%: ' + ('in use' if busy else 'free'))"
 "%PYTHON_EXE%" -c "import glob; print('  Background clips: ' + str(len(glob.glob('assets/backgrounds/**/*.mp4', recursive=True))))"

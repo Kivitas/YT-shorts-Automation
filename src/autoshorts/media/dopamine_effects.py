@@ -20,7 +20,10 @@ import logging
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+
+from PIL import ImageFont
 
 from autoshorts.core.models import EditDecisionList, JumpCut, ZoomPunchIn
 from autoshorts.core.paths import escape_ffmpeg_filter_path, get_assets_dir
@@ -167,6 +170,19 @@ def build_color_grading_filter(preset: str = "none") -> str:
     return ""
 
 
+@lru_cache(maxsize=1)
+def _watermark_font_path() -> Path | None:
+    """Prefer a scalable system font FFmpeg can load without a fontconfig substitution."""
+    for name in ("DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Arial.ttf", "arial.ttf"):
+        try:
+            path = Path(ImageFont.truetype(name, size=32).path)
+        except OSError:
+            continue
+        if path.is_file():
+            return path
+    return None
+
+
 def build_watermark_filter(
     watermark_text: str | None,
     position: str = "top_right",
@@ -204,9 +220,11 @@ def build_watermark_filter(
 
     fontsize = max(18, int(32 * width / 1080))
     alpha_val = max(0.05, min(1.0, opacity))
+    font_path = _watermark_font_path()
+    font_option = f"fontfile={escape_ffmpeg_filter_path(font_path)}:" if font_path else ""
 
     return (
-        f"drawtext=text={escaped_text}:expansion=none:fontcolor=white@{alpha_val:.2f}:"
+        f"drawtext=text={escaped_text}:expansion=none:{font_option}fontcolor=white@{alpha_val:.2f}:"
         f"fontsize={fontsize}:x={x_expr}:y={y_expr}:shadowcolor=black@0.5:shadowx=2:shadowy=2"
     )
 

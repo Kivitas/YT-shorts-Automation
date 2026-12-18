@@ -44,7 +44,7 @@ from autoshorts.discovery.metadata_fetcher import (
     fetch_sponsor_segments,
 )
 from autoshorts.discovery.url_validator import extract_video_id, normalize_youtube_url
-from autoshorts.media.encoder_probe import get_ffmpeg_path
+from autoshorts.media.encoder_probe import get_ffmpeg_path, get_ffprobe_path
 
 logger = logging.getLogger(__name__)
 
@@ -505,7 +505,7 @@ def probe_video_stream_info(video_path: Path) -> dict[str, Any]:
         return info
 
     cmd = [
-        "ffprobe",
+        get_ffprobe_path() or "ffprobe",
         "-v",
         "error",
         "-show_entries",

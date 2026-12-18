@@ -31,6 +31,11 @@ GOOD_INFO = {
 }
 
 
+@pytest.fixture(autouse=True)
+def isolated_project_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rr, "RENDER_TOOLS_DIR", tmp_path / "render-tools")
+
+
 def fake_probe(path: Path) -> dict[str, Any]:
     name = Path(path).name
     if name.startswith("src"):
@@ -114,7 +119,7 @@ def test_available_is_cheap_cached_and_never_runs_raea(
     exe.write_bytes(b"")
 
     def boom(*_a: Any, **_k: Any):
-        raise AssertionError("is_available must not spawn a process (raea has no --version)")
+        raise AssertionError("is_available must not spawn a process")
 
     monkeypatch.setattr(rr, "run_command_with_cleanup", boom)
     backend = rr.RaeaBackend(RaeaConfig(binary=str(exe)))
@@ -125,6 +130,26 @@ def test_available_is_cheap_cached_and_never_runs_raea(
     monkeypatch.setattr(rr.shutil, "which", lambda *_a, **_k: None)
     monkeypatch.setattr(rr.Path, "home", classmethod(lambda cls: tmp_path))
     assert backend.is_available() is False
+
+
+def test_managed_raea_reports_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(rr.ENV_BINARY, raising=False)
+    managed = rr.RENDER_TOOLS_DIR / "raea" / "bin" / ("raea.exe" if rr.os.name == "nt" else "raea")
+    managed.parent.mkdir(parents=True)
+    managed.touch()
+    monkeypatch.setattr(rr.shutil, "which", lambda *_a: str(tmp_path / "old-raea"))
+    calls = []
+
+    def version_command(args, **_kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout="0.2.0\n", stderr="")
+
+    monkeypatch.setattr(rr.subprocess, "run", version_command)
+    backend = rr.RaeaBackend()
+    assert backend.binary() == managed
+    assert backend.is_available() and not calls
+    assert backend.version == backend.version == "0.2.0"
+    assert calls == [[str(managed), "--version"]]
 
 
 def test_env_var_and_disabled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -249,8 +274,8 @@ def test_extra_args_and_timeout_scaling(
     monkeypatch.setattr(rr, "run_command_with_cleanup", spy)
     backend.render(request_)
     assert seen["cmd"][-2:] == ["--quality", "high"]
-    # clip is 10s: max(120, 10 * 12 + 60 startup)
-    assert seen["timeout"] == pytest.approx(180.0)
+    # The 10-second clip gets 120 seconds of render time plus startup.
+    assert seen["timeout"] == pytest.approx(210.0)
 
 
 def test_nonzero_exit_fails_and_leaves_nothing(

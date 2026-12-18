@@ -113,11 +113,12 @@ def test_timeout_kills_child_and_reports_unavailable(
     assert "timed out" in messages[0]
 
 
-def test_get_ffprobe_prefers_path(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_ffprobe_falls_back_to_path(monkeypatch: pytest.MonkeyPatch) -> None:
     def _which(name, *a, **k):
         return "C:/tools/ffprobe.exe" if name == "ffprobe" else None
 
     monkeypatch.setattr(ep.shutil, "which", _which)
+    monkeypatch.setattr(ep, "get_ffmpeg_path", lambda: "ffmpeg")
     assert ep.get_ffprobe_path() == "C:/tools/ffprobe.exe"
 
 
@@ -130,7 +131,7 @@ def test_get_ffprobe_finds_sibling_of_ffmpeg(
     ffprobe = ffmpeg.parent / "ffprobe.exe"
     ffprobe.write_bytes(b"x")
 
-    monkeypatch.setattr(ep.shutil, "which", lambda name, *a, **k: None)
+    monkeypatch.setattr(ep.shutil, "which", lambda *a, **k: "C:/tools/ffprobe.exe")
     monkeypatch.setattr(ep, "get_ffmpeg_path", lambda: str(ffmpeg))
     assert ep.get_ffprobe_path() == str(ffprobe)
 

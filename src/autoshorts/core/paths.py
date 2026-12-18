@@ -31,6 +31,7 @@ def get_project_root() -> Path:
 
 
 PROJECT_ROOT = get_project_root()
+RENDER_TOOLS_DIR = PROJECT_ROOT / "data" / "render-tools"
 
 
 def get_work_dir(job_id: str | None = None) -> Path:

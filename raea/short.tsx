@@ -2,7 +2,7 @@
 //
 // Rendered by src/autoshorts/media/raea_renderer.py, which prepends
 //     const __SHORTS_PROPS__ = { ... };
-// to a copy of this file (raea documents no props flag, so the data is baked into the file).
+// to a copy of this file so the same composition works with older and newer Raea releases.
 // Run standalone (`raea render raea/short.tsx --frame 30 -o frame.png`) the placeholder
 // DEFAULT_PROPS below are used, which is handy for previewing the layout without a job.
 //

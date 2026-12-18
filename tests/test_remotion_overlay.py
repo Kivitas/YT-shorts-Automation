@@ -151,6 +151,25 @@ def test_overlay_raises_on_missing_inputs(tmp_path: Path):
         )
 
 
+def test_readiness_checks_installed_package_versions(tmp_path: Path):
+    from autoshorts.media.remotion_overlay import _remotion_binary
+
+    modules = {"@remotion/cli": "4.0.550", "remotion": "4.0.550", "satori": "0.10.13"}
+    (tmp_path / "package.json").write_text(json.dumps({"dependencies": modules}), encoding="utf-8")
+    binary = _remotion_binary(tmp_path)
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    for name, version in modules.items():
+        package = tmp_path / "node_modules" / name / "package.json"
+        package.parent.mkdir(parents=True)
+        package.write_text(json.dumps({"version": version}), encoding="utf-8")
+
+    assert is_remotion_ready(tmp_path)
+    cli = tmp_path / "node_modules/@remotion/cli/package.json"
+    cli.write_text(json.dumps({"version": "4.0.528"}), encoding="utf-8")
+    assert not is_remotion_ready(tmp_path)
+
+
 def test_config_defaults_to_ass_captions():
     from autoshorts.core.config import SubtitlesConfig
 

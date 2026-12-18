@@ -23,16 +23,32 @@ Examples:
   python3 overlay.py input.mp4 --video webcam.mp4 --position bottom-right --scale 480 --opacity 0.9
   python3 overlay.py bg.mp4 --video greenscreen.mp4 --chromakey 0x00ff00 --chromakey-similarity 0.15
   python3 overlay.py talk.mp4 --video cues.mov --position 0,0 --margin 0 --place 0-2.5@12 --place 2.5-6@40
+  python3 overlay.py canvas.mov --image logo.png --position center --keep-alpha -o logo_layer.mov
+
+A VP9 --video layer stored with an alpha layer (a WebM from export.py --preset vp9-alpha) is decoded
+with libvpx-vp9, so its transparency reaches the composite (FFmpeg's own VP9 decoder drops it).
 """
 import argparse
+import ast
 import re
 import sys
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from _platforms import PLATFORMS, PLATFORM_CHOICES, safe_margins_px, resolve as resolve_platform
-from _common import STATE, script_font_for_text, drawtext_clean, drawtext_line_metrics, drawtext_text_opts, drawtext_draws_newline_glyph, is_multiline, needs_shaping, LANGUAGE_NAMES, has_emoji, detect_script, emoji_clusters, load_brand, drawn_chain, label_chain, matrix_chain, rgb_chain_to_bt709, video_args, add_common, apply_common, emit, aac_args, cfr_args, default_output, die, escape_drawtext, escape_filter_path, ffmpeg_base, info, parse_time, probe, run, run_keeping_subtitles, validate_color, x264_args, X264_PRESETS, time_arg, fmt_secs
-from _common.emit import warn
-from _common.fonts import font_choice, record_font_choice
+from _common import still_input_args  # noqa: E402
+from _common import STATE, script_font_for_text, drawtext_clean, drawtext_line_metrics, drawtext_text_opts, drawtext_draws_newline_glyph, is_multiline, needs_shaping, LANGUAGE_NAMES, has_emoji, detect_script, emoji_clusters, load_brand, drawn_chain, label_chain, layer_base_chain, matrix_chain, overlay_format, range_chain, rgb_chain_to_bt709, video_args, add_common, apply_common, emit, aac_args, cfr_args, cfr_filter, cfr_at_input, with_cfr, default_output, die, escape_drawtext, ffmpeg_base, info, probe, run_keeping_subtitles, validate_color, X264_PRESETS, time_arg, fmt_secs
+from _common.emit import note, warn
+from _common.placement import measure_placement
+from _common.color import is_rgb
+from _common.decision import layer_defaults, length_output_t, window_expr, windowed_overlay_x
+from _common.alpha import (add_alpha_args, audio_line, check_alpha_args, decoder_args_for, default_ext, finish_chain,
+                           has_alpha_plane, report as alpha_report, source_alpha, source_format, tag_args, video_line)
+from _common.probe import display_size, refuse_not_a_still, square_pixels, square_pixels_note
+from _common.drawtext import shaping_refusal
+from _common.wrap import wrap_text
+from _common import text_width_em, refuse_output_is_input, refuse_unread
+from _common.fonts import font_choice, record_font_choice, require_font_file
+from _common import drawtext_fontfile  # noqa: E402
 
 # Per-edge margins: a platform's UI does not cover the same fraction of every edge (TikTok's
 # like column is 14 % of the width, its description block 22 % of the height), so a position
@@ -60,7 +76,7 @@ def position_exprs(pos: str, margin: int, text_mode: bool, margins: Optional[dic
             xs, ys = pos.split(",")
             xv, yv = int(xs), int(ys)
         except ValueError:
-            die(f"bad --position '{pos}'")
+            die(f"bad --position '{pos}': use X,Y in pixels or one of {', '.join(POS)}")
         x = f"W-w{xv}" if xv < 0 else str(xv)
         y = f"H-h{yv}" if yv < 0 else str(yv)
     if text_mode:
@@ -72,13 +88,110 @@ def position_exprs(pos: str, margin: int, text_mode: bool, margins: Optional[dic
     return x, y
 
 
-def enable_expr(start: Optional[float], end: Optional[float]) -> str:
+def _scaled_height(w: int, src_w: int, src_h: int, factor: int) -> int:
+    """The height scale=W:-1 (factor 1) or scale=W:-2 (factor 2) gives a src_w x src_h picture:
+    av_rescale(w, ih, iw * factor) * factor, rounded half away from zero as FFmpeg rounds it."""
+    den = src_w * factor
+    return max(factor, (2 * w * src_h + den) // (2 * den) * factor)
+
+
+def on_grid(x: str, y: str, main: "tuple", layer: "tuple") -> "Optional[tuple]":
+    """Where the layer goes so its top-left pixel is at (x, y) in luma, x and y being the overlay
+    expressions position_exprs() gives, as overlay evaluates them (the integer part).
+
+    overlay places a layer on a 4:2:0 picture on the chroma grid: an odd x or y is taken down to
+    the even one before it (#512: --position 11,13 drew the logo at 10,12, and a centred or
+    right-aligned layer whose position came out odd moved the same way). So the layer gets one
+    transparent column/row on the left/top where x/y is odd, and is overlaid at the even position
+    before it: its luma lands where it was asked, and the chroma sample on that edge is shared
+    with the pixel outside it. Returns (x_even, y_even, pad filter or ""), or None when a size is
+    unknown (a dry run's pending input): the overlay then gets the expressions, as before."""
+    (mw, mh), (lw, lh) = main, layer
+    if not (mw and mh and lw and lh):
+        return None
+
+    def arith(node: Any) -> float:
+        # the four operations on whole numbers position_exprs() writes, and nothing else
+        if isinstance(node, ast.Expression):
+            return arith(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return float(node.value)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return -arith(node.operand) if isinstance(node.op, ast.USub) else arith(node.operand)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            a, b = arith(node.left), arith(node.right)
+            return {ast.Add: a + b, ast.Sub: a - b, ast.Mult: a * b}.get(type(node.op), a / b if b else 0.0)
+        raise ValueError(f"not a position: {ast.dump(node)}")
+
+    def value(expr: str, big: int, small: int, axis: str) -> Optional[int]:
+        num = re.sub(axis.upper(), str(big), re.sub(axis, str(small), expr))
+        try:
+            return int(arith(ast.parse(num, mode="eval")))  # the integer part, as overlay's (int) cast takes it
+        except (SyntaxError, ValueError):
+            return None
+
+    px, py = value(x, mw, lw, "w"), value(y, mh, lh, "h")
+    if px is None or py is None:
+        return None
+    ox, oy = px & 1, py & 1  # two's complement: -3 is one column right of -4
+    pad = f"pad=iw+{ox}:ih+{oy}:{ox}:{oy}:color=black@0" if ox or oy else ""
+    return px - ox, py - oy, pad
+
+
+def _wrap_to_frame(args, frame_w: int, margins: Optional[dict], frame_h: int = 0) -> str:
+    """--text broken into lines that fit between the frame's side margins at --font-size, by the
+    same phrase rules graphics.py and caption.py wrap with; text that fits comes back unchanged.
+    drawtext never wraps, so through 3.1.3 a long line ran off the frame with no word (#411). The
+    width is the averaged advance table's estimate, so a wrapped run says so in its notes."""
+    text = args.text or ""
+    if not (frame_w and text and args.font_size > 0):
+        return text
+    m = {edge: int((margins or {}).get(edge, args.margin)) for edge in ("left", "right")}
+    left, right = m["left"], m["right"]
+    if args.position not in POS:
+        try:
+            xv = int(args.position.split(",")[0])
+            left, right = (xv, right) if xv >= 0 else (0, -xv)
+        except ValueError:
+            pass
+    inset = 2 * args.border + (24 if args.box else 0)  # the border on both sides, boxborderw=12
+    room = frame_w - left - right - inset
+    if room <= args.font_size:
+        # a position this close to the edge leaves no room to wrap in: say the text runs off
+        # rather than draw it past the edge without a word (#416 review)
+        if max(text_width_em(ln) for ln in text.split("\n")) * args.font_size > max(room, 0):
+            note(f"--text does not fit: --position {args.position} leaves {max(room, 0)} px to the frame's edge "
+                 f"at --font-size {args.font_size}, so the text runs past it")
+        return text
+    lines: List[str] = []
+    for para in text.split("\n"):
+        lines.extend(wrap_text(para, room / float(args.font_size), lang=getattr(args, "lang", None),
+                               slice_overlong=True) if para.strip() else [para])
+    wrapped = "\n".join(lines)
+    if wrapped != text:
+        note(f"--text is wider than the frame at --font-size {args.font_size} "
+             f"({frame_w} px, {left}/{right} px margins): wrapped to {len(lines)} lines")
+        # the wrap only measures width: a block taller than the frame loses the lines past its
+        # edge (at a bottom position, the first ones), so that is said too (#416 review)
+        tall = args.font_size + (len(lines) - 1) * int(args.font_size * 1.2)
+        if frame_h and tall > frame_h:
+            note(f"the {len(lines)} wrapped lines are about {tall} px tall, taller than the {frame_h} px frame: "
+                 f"the lines past its edge are not drawn -- lower --font-size or shorten --text")
+    return wrapped
+
+
+def enable_expr(start: Optional[float], end: Optional[float], meta: Optional[dict] = None) -> str:
+    """True on the main picture's frames from --start to --end, both inclusive (window_expr):
+    the bounds sit half a frame from the frames they select, not on a frame's own time."""
     if start is None and end is None:
         return ""
-    s = f"{start:.3f}" if start is not None else "0"
-    if end is None:
-        return f"gte(t,{s})"
-    return f"between(t,{s},{end:.3f})"
+    return window_expr(start, end, meta)
+
+
+def fade_out_length(start: float, end: float, fade: float) -> float:
+    """The fade-out of a layer shown from `start` to `end`: --fade, cut to the window when the window
+    is shorter, so the fade still ends at `end` (audio.py and cut.py cap theirs the same way)."""
+    return min(fade, end - start)
 
 
 def alpha_expr(opacity: float, start: Optional[float], end: Optional[float], fade: float) -> str:
@@ -89,8 +202,8 @@ def alpha_expr(opacity: float, start: Optional[float], end: Optional[float], fad
     parts = [f"{opacity:g}"]
     fin = f"min(1,(t-{s:.3f})/{fade:g})"
     parts.append(fin)
-    if end is not None:
-        parts.append(f"min(1,({end:.3f}-t)/{fade:g})")
+    if end is not None and end > s:
+        parts.append(f"min(1,({end:.3f}-t)/{fade_out_length(s, end, fade):g})")
     return "max(0," + "*".join(parts) + ")"
 
 
@@ -149,7 +262,8 @@ def per_line_drawtext(lines: List[str], x: str, y: str, font_opt: str, args: arg
 _PLACE_TIME = r"[^@\-]+(?:@[0-9.]+)?"
 
 
-def parse_placements(specs: List[str], main_fps: Optional[float], layer_fps: Optional[float]) -> List[tuple]:
+def parse_placements(specs: List[str], main_fps: Optional[float], layer_fps: Optional[float],
+                     layer_meta: Optional[dict] = None, main_meta: Optional[dict] = None) -> List[tuple]:
     """--place SRC_START-SRC_END@AT -> [(src_start, src_end, at)], refusing empty, negative or
     overlapping placements (two pieces on screen at once would stack in an order nobody asked for).
     SRC_START/SRC_END are positions in the layer, so an hh:mm:ss:ff timecode there counts the
@@ -159,9 +273,9 @@ def parse_placements(specs: List[str], main_fps: Optional[float], layer_fps: Opt
         m = re.fullmatch(rf"\s*({_PLACE_TIME})-({_PLACE_TIME})@({_PLACE_TIME})\s*", spec)
         if not m:
             die(f"--place {spec!r}: use SRC_START-SRC_END@AT, e.g. 0-2.5@12 (times are not negative)")
-        a = time_arg(m.group(1), "--place", layer_fps)
-        b = time_arg(m.group(2), "--place", layer_fps)
-        at = time_arg(m.group(3), "--place", main_fps)
+        a = time_arg(m.group(1), "--place", layer_fps, source=layer_meta)
+        b = time_arg(m.group(2), "--place", layer_fps, source=layer_meta)
+        at = time_arg(m.group(3), "--place", main_fps, source=main_meta)
         if b <= a:
             die(f"--place {spec!r}: the layer range ends before it starts")
         out.append((a, b, at))
@@ -212,39 +326,37 @@ def main() -> int:
     txt = ap.add_argument_group("text options")
     txt.add_argument("--font", default="DejaVu Sans", help="fontconfig font name")
     txt.add_argument("--font-file", help="explicit .ttf/.otf/.ttc path (use this for CJK fonts)")
-    txt.add_argument("--font-size", type=int, default=42)
-    txt.add_argument("--font-color", default="white")
+    txt.add_argument("--font-size", type=int, default=42, help="text size in px, 1..2000 (default 42)")
+    txt.add_argument("--font-color", default="white", help="text colour (default white)")
     txt.add_argument("--border", type=int, default=2, help="text outline width (default 2)")
-    txt.add_argument("--border-color", default="black")
+    txt.add_argument("--border-color", default="black", help="text outline colour (default black)")
     txt.add_argument("--box", action="store_true", help="draw a translucent box behind the text")
     emo = ap.add_argument_group("emoji (1.15)")
     emo.add_argument("--emoji", choices=["auto", "color", "png", "mono", "none"], default="auto",
                      help="how emoji in --text are drawn. overlay.py draws through drawtext, which cannot load "
                           "a colour emoji font at all, so only 'mono'/'none' render here -- 'png'/'color' name "
                           "caption.py/graphics.py instead")
-    emo.add_argument("--emoji-assets", metavar="DIR", help="directory of emoji PNGs named by code point "
-                                                           "(used by caption.py/graphics.py; overlay.py has no PNG route)")
-    emo.add_argument("--emoji-scale", type=float, default=1.0, help="emoji box as a multiple of the font size")
-    emo.add_argument("--emoji-max", type=int, default=60, help="most emoji overlays one run may build")
-    txt.add_argument("--box-color", default="black@0.5")
+    txt.add_argument("--box-color", default="black@0.5", help="colour of the --box behind the text, optionally @alpha (default black@0.5)")
     enc = ap.add_argument_group("encoding")
     enc.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
-    enc.add_argument("--preset", default="medium", choices=X264_PRESETS)
+    enc.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
+    add_alpha_args(ap)
     add_common(ap)
     args = ap.parse_args()
     apply_common(args)
+    refuse_unread(ap, args, [(d, args.text, "with --text") for d in ("font", "font_file", "font_size", "font_color", "border", "border_color",
+                                                                    "box", "box_color", "emoji")]
+                  + [(d, args.chromakey, "with --chromakey") for d in ("chromakey_similarity", "chromakey_blend")])
 
     brand = load_brand(args.brand)
     if args.logo:
         if not brand.get("logo"):
             die("--logo needs a brand.json with a 'logo' entry")
         args.image = brand["logo"]
-        if args.position == ap.get_default("position"):
-            args.position = brand.get("logo_position", "top-right")
-        if not args.scale and not args.scale_percent:
-            args.scale = int(brand.get("logo_scale", 160))
-        if args.opacity == 1.0:
-            args.opacity = float(brand.get("logo_opacity", 1.0))
+    # one reading with the XMEML export (layer_defaults): a default value under a brand is unset
+    args.position, args.opacity, args.margin, scale, platform_margins = layer_defaults(
+        bool(args.logo), brand if args.brand else None, args.position, args.opacity, args.margin, args.scale)
+    args.scale = scale if args.scale_percent is None else args.scale  # a given 0 is refused below, not replaced
     if args.text is not None and not args.text.strip():
         die("--text is blank -- give the words to draw", kind="input")
     if not (args.image or args.text or args.video):
@@ -253,21 +365,20 @@ def main() -> int:
     # at --font-size), so a project that asked for 200 px text completed with the 42 px default.
     if args.text and not (args.image or args.video) and (args.scale is not None or args.scale_percent is not None):
         die("--scale and --scale-percent size an image, logo or video layer; text size is --font-size", kind="input")
+    font_file_from = "--font-file"  # what the refusal of a font file that is not one names
     if args.brand:
-        if args.margin == ap.get_default("margin"):
-            args.margin = int(brand.get("safe_margin", args.margin))
         if args.font == ap.get_default("font"):
             args.font = brand.get("font", args.font)
         if not args.font_file and brand.get("font_file"):
             args.font_file = brand["font_file"]
+            font_file_from = "the --brand file's font_file"
     if args.text:
         # 1.15: drawtext never reorders or re-clusters (no harfbuzz), so Devanagari matras and
         # Thai/Lao mark stacking come out wrong on EVERY build. A wrong frame is not a delivery:
         # refuse and name the two tools that render the script correctly through libass.
         _sc = detect_script(args.text, getattr(args, "lang", None))
         if needs_shaping(_sc):
-            die(f"{LANGUAGE_NAMES.get(_sc, _sc)} text cannot be shaped by drawtext on any ffmpeg build "
-                "(the marks are reordered by harfbuzz, which drawtext does not use): draw it with "
+            die(f"{LANGUAGE_NAMES.get(_sc, _sc)} text {shaping_refusal(_sc)}: draw it with "
                 "caption.py (--text cues, burned through libass) or graphics.py (--template with "
                 "--text-render ass) instead", kind="input")
         if has_emoji(args.text):
@@ -280,8 +391,14 @@ def main() -> int:
                     args.text = args.text[:_i] + args.text[_i + len(_cl):]
                 warn("emoji: stripped from the drawn text (--emoji none)", "emoji_stripped", mode="none")
             else:
-                warn("emoji are drawn by the text font here (monochrome at best); "
-                     "caption.py/graphics.py composite colour PNGs with --emoji-assets", "emoji_monochrome")
+                # not "drawn by the text font": drawtext loads that one font and has no fallback, so
+                # a font without the glyph (DejaVu Sans, every script font) draws an empty box (#403)
+                warn("emoji are left to the text font here: drawtext loads that one font and has no fallback, so "
+                     "a font without the glyph draws an empty box (monochrome at best with one). --emoji none "
+                     "leaves them out; caption.py/graphics.py composite colour PNGs with --emoji-assets",
+                     "emoji_monochrome")
+    if args.text and args.font_file:
+        require_font_file(args.font_file, font_file_from)
     script_file = script_family = None
     if args.text and not args.font_file:
         # 1.12: non-Latin overlay text picks a font by script, so a title in Japanese, Korean,
@@ -297,23 +414,33 @@ def main() -> int:
     meta = probe(args.input)
     if not meta.get("video"):
         die("input has no video stream")
+    # --keep-alpha: composited onto the main input's alpha (a transparent canvas from background.py
+    # --transparent, or any alpha clip) and written in an alpha line with the source's tags kept
+    alpha_codec = check_alpha_args(args, args.output)
+    src_alpha = source_alpha(args, meta, args.input)
     audio_streams = meta.get("audio_streams") or []
     if audio_streams and not (0 <= args.audio_stream < len(audio_streams)):
         die(f"--audio-stream {args.audio_stream}: input has {len(audio_streams)} audio stream(s), 0..{len(audio_streams) - 1}")
     if args.audio_stream and not audio_streams:
         die("--audio-stream needs an input with audio streams")
-    vw = meta["video"]["width"] or 0
-    vh = meta["video"].get("height") or 0
+    # the -t that ends a layer at the main input's length: to the sample of the kept track when the
+    # millisecond would cut it (length_output_t); no sound, or a pending input, keeps the millisecond
+    kept_track = audio_streams[args.audio_stream] if audio_streams else (meta.get("audio") or {})
+    main_t = length_output_t(meta["duration"], kept_track.get("sample_rate")) if meta.get("duration") else None
     # ffmpeg applies display rotation before the filter graph, so the frame this overlay is
     # composited on is the displayed one. A 320x180 phone file tagged 90 degrees is 180 wide here.
-    if meta["video"].get("rotation") in (90, -90, 270, -270):
-        vw, vh = vh, vw
+    # A non-square-pixel source is made square at its display aspect first (#411), so a logo or
+    # a line of text is not drawn stretched by the player's SAR.
+    vw, vh = display_size(meta["video"])
+    square = square_pixels(meta["video"])
+    if square:
+        note(square_pixels_note(meta["video"]))
     # --platform: the edges this destination's own UI covers, in pixels of this frame. An
     # explicit --margin (or a brand safe_margin, applied above) is the more specific statement
     # and wins; without either, the historical 24 px default is unchanged.
     safe_margins = None
     args.platform = resolve_platform(args.platform)
-    if args.platform and args.margin == ap.get_default("margin") and PLATFORMS[args.platform].get("frame"):
+    if args.platform and platform_margins and PLATFORMS[args.platform].get("frame"):
         # a dry run has no real frame to measure (the probe is stubbed rather than guessed), so
         # fall back to the destination's own delivery frame -- which is what the fitted
         # intermediate this stage runs on will be anyway
@@ -327,8 +454,22 @@ def main() -> int:
     end = time_arg(args.end, "--end", fps) if args.end else None
     if start is not None and end is not None and end <= start:
         die("--end must be after --start")
-    if not 0 <= args.opacity <= 1:
-        die("--opacity must be within 0..1")
+    main_len = (meta.get("video") or {}).get("duration") or meta.get("duration")
+    if start is not None and main_len and start >= main_len:
+        # A172: an overlay that starts after the picture ends draws nothing, and the run said
+        # verified: true; --place already refuses the same case
+        die(f"--start {start:g} is at or after the end of the video ({main_len:.3f} s): nothing would be drawn",
+            hint="give a --start inside the clip")
+    # A190: a size of 0 or below drew nothing (--font-size -10 completed, verified: true, with no
+    # text in the picture; --scale -1 is ffmpeg's "keep the size") and a negative fade was no fade
+    if args.scale is not None and args.scale < 1:
+        die(f"--scale must be a positive width in px, got {args.scale}")
+    if args.scale_percent is not None and args.scale_percent <= 0:
+        die(f"--scale-percent must be more than 0, got {args.scale_percent:g}")
+    if args.fade < 0:
+        die(f"--fade must be 0 or more seconds, got {args.fade:g}")
+    if args.border < 0:
+        die(f"--border must be 0 or more px, got {args.border}")
     if args.chromakey and not args.video:
         die("--chromakey needs --video")
     if args.chromakey:
@@ -338,22 +479,40 @@ def main() -> int:
     validate_color(args.box_color, "--box-color")
     if not 0 < args.chromakey_similarity <= 1:
         die("--chromakey-similarity must be within (0, 1]")
-    if not 0 <= args.chromakey_blend <= 1:
-        die("--chromakey-blend must be within 0..1")
     if args.place and not args.video:
         die("--place needs --video")
     if args.place and (args.start or args.end or args.fade):
         die("--place sets when each piece shows: drop --start / --end / --fade")
+    if args.video and args.fade:
+        # A171: the fade is built for an image, logo or text layer; a video layer was composited
+        # with a hard edge and the result said nothing
+        die(f"--fade {args.fade:g} fades an image, logo or text layer; a video layer (--video) is shown "
+            "from --start to --end without a fade", hint="drop --fade for the video layer")
 
-    output = args.output or default_output(args.input, "overlay")
-    enable = enable_expr(start, end)
+    output = args.output or default_output(args.input, "overlay", default_ext(alpha_codec) if alpha_codec else None)
+    # the brand file and a text layer's font file are read here and by drawtext's fontfile=, never
+    # as an -i, so run()'s guard did not see them (#522's sweep)
+    refuse_output_is_input(output, *[q for q in (args.brand, args.font_file if args.text else None) if isinstance(q, str) and q])
+    enable = enable_expr(start, end, meta)
     cmd = ffmpeg_base() + ["-i", args.input]
 
     if args.image:
-        probe(args.image)
+        image_meta = probe(args.image)
+        refuse_not_a_still(args.image, image_meta, "--image",
+                           "--video composites a moving layer; `look.py FILE --at T` writes one frame of it as a PNG")
         chain: List[str] = ["format=rgba"]
+        # a still that stores non-square pixels (a PNG's pHYs, a JPEG's density) is made square at
+        # its display aspect first, as a --video layer is: its size and position are computed in
+        # that frame, and placed from it at its stored size a 100x100 PNG at SAR 2:1 drew 100 px
+        # wide at x=120 of a 320 px main for top-right, 100 px short of the edge
+        if square_pixels(image_meta.get("video")):
+            chain.append(square_pixels(image_meta.get("video")))
+            note(square_pixels_note(image_meta.get("video"), "the --image"))
+        iw, ih = display_size(image_meta.get("video"))
+        lw = int(vw * args.scale_percent / 100) if args.scale_percent else args.scale or iw
+        lh = _scaled_height(lw, iw, ih, 1) if lw != iw and iw and ih else ih
         if args.scale_percent:
-            chain.append(f"scale={int(vw * args.scale_percent / 100)}:-1")
+            chain.append(f"scale={lw}:-1")
         elif args.scale:
             chain.append(f"scale={args.scale}:-1")
         if args.opacity < 1:
@@ -364,18 +523,34 @@ def main() -> int:
             # the common ask, and a matching fade-out at the very end surprised every eval run)
             s = start if start is not None else 0.0
             chain.append(f"fade=t=in:st={s:.3f}:d={args.fade:g}:alpha=1")
-            if end is not None and end > args.fade:
-                chain.append(f"fade=t=out:st={end - args.fade:.3f}:d={args.fade:g}:alpha=1")
+            if end is not None and end > s:
+                # a fade-out longer than the layer's window is cut to it, so the layer still leaves
+                # at --end fully faded (#517: with --end at or before --fade it was left out, and the
+                # layer vanished at full opacity); the text layer's alpha_expr() caps it the same way
+                out = fade_out_length(s, end, args.fade)
+                chain.append(f"fade=t=out:st={end - out:.3f}:d={out:g}:alpha=1")
         x, y = position_exprs(args.position, args.margin, text_mode=False, margins=safe_margins)
-        ov = f"overlay={x}:{y}:format=auto"
-        if enable:
-            ov += f":enable='{enable}'"
+        grid = on_grid(x, y, (vw, vh), (lw, lh))
+        if grid:
+            # padded in RGBA, where a one-pixel offset is exact, before the layer is made YUV
+            x, y = grid[0], grid[1]
+            chain += [grid[2]] if grid[2] else []
+        # a 10-bit main on a 10-bit line is composited at 10 bits in YUV: format=auto with an RGBA
+        # still took the whole picture through 8-bit RGB (overlay_format)
+        # a --start/--end window is in the layer's position, which is evaluated on the main
+        # picture's frames; overlay's enable is evaluated on the layer's frames too
+        ov = f"overlay={windowed_overlay_x(x, enable) if enable else x}:{y}" + (overlay_format(meta) or ":format=auto")
+        if not meta.get("duration"):
+            # nothing to bound by -t: the overlay ends with the main picture. -shortest alone never
+            # ended a still main (one picture, no duration): overlay kept repeating it under the
+            # looped layer and the run went on until its timeout (#510)
+            ov += ":shortest=1"
         # -loop 1 turns the still into a timed stream so fade/enable expressions see real timestamps
-        cmd = ffmpeg_base() + ["-i", args.input, "-loop", "1", "-i", args.image]
+        cmd = ffmpeg_base() + ["-i", args.input, "-loop", "1", *still_input_args(args.image), "-i", args.image]
         # the RGBA still is converted to the BT.709 the output is tagged with (overlay's own
         # RGB-to-YUV step used BT.601), and an untagged main is labelled BT.709 (tags only) so
         # 7.1+'s negotiation does not convert one picture to the other's "unknown" matrix
-        base = label_chain(meta, meta) if rgb_chain_to_bt709(meta) else ""
+        base = layer_base_chain(meta)
         fc = (f"[1:v]{','.join(chain)},setpts=PTS-STARTPTS{rgb_chain_to_bt709(meta)}[ov];"
               + (f"[0:v]{base}null[base];[base]" if base else "[0:v]") + f"[ov]{ov}[out]")
         cmd += ["-filter_complex", fc, "-map", "[out]", "-map", f"0:a:{args.audio_stream}?"]
@@ -384,7 +559,7 @@ def main() -> int:
             # streams -- a preserved subtitle/data stream that ends earlier (run_keeping_subtitles)
             # must not be allowed to cut the whole output short via -shortest's "stop at whichever
             # mapped stream finishes first" semantics.
-            cmd += ["-t", f"{meta['duration']:.3f}"]
+            cmd += ["-t", main_t]
         else:
             # No known duration to bound by -t (e.g. probe found no video duration): -shortest is
             # the only thing stopping the looped still from running forever. FFmpeg 7+'s
@@ -396,7 +571,7 @@ def main() -> int:
         if not pip_meta.get("video"):
             die(f"--video {args.video} has no video stream")
         layer_fps = pip_meta["video"].get("fps")
-        placements = parse_placements(args.place, fps, layer_fps) if args.place else []
+        placements = parse_placements(args.place, fps, layer_fps, pip_meta, meta) if args.place else []
         # bounds from the video streams (a longer audio track would let a range run past the last
         # picture); the container duration only when a stream has none
         layer_dur = pip_meta["video"].get("duration") or pip_meta.get("duration")
@@ -413,27 +588,78 @@ def main() -> int:
                 die(f"--place {a:g}-{b:g}@{at:g}: the layer is only {layer_dur:.3f} s long")
             if main_dur and at >= main_dur:
                 die(f"--place {a:g}-{b:g}@{at:g}: starts after the main video ends ({main_dur:.3f} s)")
-        chain = []
+        chain = [square_pixels(pip_meta["video"])] if square_pixels(pip_meta["video"]) else []
+        iw, ih = display_size(pip_meta["video"])
+        lw = int(vw * args.scale_percent / 100) if args.scale_percent else args.scale or iw
+        lh = _scaled_height(lw, iw, ih, 2) if (args.scale_percent or args.scale) and iw and ih else ih
         if args.scale_percent:
-            chain.append(f"scale={int(vw * args.scale_percent / 100)}:-2")
+            chain.append(f"scale={lw}:-2")
         elif args.scale:
             chain.append(f"scale={args.scale}:-2")
-        chain.append("format=yuva420p")
+        # an alpha line composites at 4:4:4: the layer is not taken through 4:2:0 on the way
+        # a 10-bit layer over a main overlay_format() composites at 10 bits stays 10-bit
+        deep = bool(overlay_format(meta)) and (pip_meta["video"].get("bit_depth") or 8) > 8
+        keyed_601 = False
+        if alpha_codec and is_rgb(pip_meta) and rgb_chain_to_bt709(meta):
+            # an RGB layer (qtrle, PNG in .mov) on an alpha line that is BT.709 (a BT.709-tagged
+            # main, or an RGB main on a ProRes 4444/VP9 line): matrix_chain() converts nothing on
+            # an alpha line, so the layer became YUV with FFmpeg's BT.601 default and pure red
+            # read FF1800 under the line's tag (#496's sweep)
+            pal = "format=rgba," if pip_meta["video"].get("pix_fmt") == "pal8" else ""
+            if args.chromakey:
+                # chromakey turns its RGB key into YUV with BT.601 whatever the frames say, so the
+                # layer is keyed as BT.601 YUV (what it was before #496, and what the key is
+                # computed in) and taken to the line's BT.709 after the key
+                chain.append(pal + "scale=out_color_matrix=bt601:out_range=tv,format=yuva444p")
+                keyed_601 = True
+            else:
+                chain.append(pal + rgb_chain_to_bt709(meta).lstrip(","))
+        else:
+            chain.append("format=yuva444p" if alpha_codec else "format=yuva420p10le" if deep else "format=yuva420p")
         if args.chromakey:
             chain.append(f"chromakey={args.chromakey}:{args.chromakey_similarity:g}:{args.chromakey_blend:g}")
+            if keyed_601:
+                chain.append("scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=tv:out_range=tv,format=yuva444p")
         if args.opacity < 1:
-            chain.append(f"colorchannelmixer=aa={args.opacity:g}")
+            # the alpha is scaled in YUV: colorchannelmixer takes RGB only, so FFmpeg converted the
+            # layer to RGB and overlay=format=auto then composited the whole main picture in RGB,
+            # which came back BT.601 under the BT.709 tag (#333's defect, on this path)
+            chain.append(f"lut=y=val:u=val:v=val:a=val*{args.opacity:g}")
         x, y = position_exprs(args.position, args.margin, text_mode=False, margins=safe_margins)
-        ov = f"overlay={x}:{y}:format=auto"
-        if enable:
-            ov += f":enable='{enable}'"
-        cmd = ffmpeg_base() + ["-i", args.input, "-i", args.video]
+        grid = on_grid(x, y, (vw, vh), (lw, lh))
+        if grid:
+            x, y = grid[0], grid[1]
+            if grid[2]:
+                # padded at 4:4:4, where a one-pixel offset is exact; overlay takes the layer back
+                # to the main's 4:2:0 on its own grid, as the layer is now aligned with it
+                if not any(c.endswith("yuva444p") or c.endswith("yuva444p10le") for c in chain):
+                    chain.append("format=yuva444p10le" if deep else "format=yuva444p")
+                chain.append(grid[2])
+        # a --start/--end window is in the layer's position, which is evaluated on the main
+        # picture's frames; overlay's enable is evaluated on the layer's frames too
+        ov = f"overlay={windowed_overlay_x(x, enable) if enable else x}:{y}" + (overlay_format(meta) or ":format=auto")
+        # a VP9 layer stored with an alpha layer is decoded with libvpx-vp9: FFmpeg's own decoder
+        # drops the alpha, and the layer covered the picture as an opaque rectangle
+        cmd = ffmpeg_base() + ["-i", args.input] + decoder_args_for(pip_meta, args.video) + ["-i", args.video]
         # both pictures converted by their own colour tags to the BT.709 the output is tagged with;
         # beside a converted one an untagged one gets its BT.709 label, tags only, so 7.1+'s
         # overlay does not convert one to the other's "unknown" (BT.601) matrix
         base, pip = matrix_chain(meta, meta), matrix_chain(pip_meta, meta)
-        if base or pip:
+        if pip and has_alpha_plane(pip_meta, args.video):
+            # an RGB layer with alpha (qtrle, PNG in .mov, a graphics.py/background.py alpha line) is
+            # converted to BT.709 YUV with its alpha plane: the 4:4:4 the conversion ends in had none,
+            # and the layer covered the picture as an opaque rectangle
+            pip = pip.replace("format=yuv444p", "format=yuva444p")
+        # an untagged picture is labelled beside a converted one, and beside a tagged one too: FFmpeg
+        # 8.0's overlay negotiates one colorspace for both inputs, and a BT.709-tagged main under an
+        # untagged PiP was converted to the PiP's "unknown" (BT.601) matrix, away from the PiP too
+        # (C03028 at 80/110/192 came back 88/103/192 on 8.0.1). Two untagged pictures agree as they are.
+        def tagged(m: Dict[str, Any]) -> bool:
+            return ((m.get("video") or {}).get("color_space") or "unknown") not in ("unknown", "unspecified")
+        if base or pip or tagged(meta) != tagged(pip_meta):
             base, pip = base or label_chain(meta, meta), pip or label_chain(pip_meta, meta)
+        # overlay mixes samples: a full-range picture is taken to limited range (#410)
+        base, pip = base + range_chain(meta, meta), pip + range_chain(pip_meta, meta)
         if placements:
             # each placed piece: its range of the layer, re-timed to start at AT; eof_action=pass shows
             # the main picture untouched once a piece ends (the default would freeze its last frame)
@@ -458,14 +684,15 @@ def main() -> int:
         if meta.get("duration"):
             # See the --image branch above: -t (exact, bounds only the main input) instead of
             # -shortest (would also stop at a preserved subtitle/data stream that ends earlier).
-            cmd += ["-t", f"{meta['duration']:.3f}"]
+            cmd += ["-t", main_t]
         else:
             cmd += ["-shortest"]
     else:
+        args.text = _wrap_to_frame(args, vw, safe_margins, vh)
         x, y = position_exprs(args.position, args.margin, text_mode=True, margins=safe_margins)
         # 1.15: the text goes in a FILE with expansion off, so `'` and `%` survive verbatim
         # (they used to be dropped by escape_drawtext) and no character can reach the graph parser.
-        font_opt = (f"fontfile={escape_filter_path(args.font_file)}" if args.font_file
+        font_opt = (drawtext_fontfile(args.font_file) if args.font_file
                     else f"font='{escape_drawtext(args.font)}'")
         alpha = alpha_expr(args.opacity, start if start is not None else (0.0 if args.fade > 0 else None), end, args.fade)
         timing = ([f"alpha='{alpha}'"] if alpha != "1" else []) + ([f"enable='{enable}'"] if enable else [])
@@ -481,17 +708,60 @@ def main() -> int:
             drawing = "drawtext=" + ":".join(opts)
         # a font/border/box colour with chroma lands in the BT.709 the output is tagged with
         colours = [args.font_color] + ([args.border_color] if args.border else []) + ([args.box_color] if args.box else [])
-        cmd += ["-vf", drawn_chain(drawing, meta, colours), "-map", "0:v:0"]
+        cmd += ["-vf", (square + "," if square else "") + drawn_chain(drawing, meta, colours), "-map", "0:v:0"]
         if meta.get("audio"):
             cmd += ["-map", f"0:a:{args.audio_stream}"]
 
-    cmd += video_args(meta, args.crf, args.preset, convert_matrix=not args.video) + cfr_args(meta)
-    cmd += aac_args() if meta.get("audio") else ["-an"]
+    if square and "-filter_complex" in cmd:
+        i = cmd.index("-filter_complex") + 1
+        cmd[i] = f"[0:v]{square}[sq];" + cmd[i].replace("[0:v]", "[sq]")
+    if alpha_codec:
+        # the main picture keeps its alpha plane at 4:4:4, every layer is overlaid at 4:4:4 (overlay
+        # composites the alpha when the main picture has one) and drawtext draws into the alpha too;
+        # the line's pixel format ends the graph so nothing after it can drop the plane
+        finish = finish_chain(alpha_codec, args.alpha_mode, meta)
+        first = cmd.index("-i")
+        cmd[first:first] = decoder_args_for(meta, args.input)
+        if "-filter_complex" in cmd:
+            i = cmd.index("-filter_complex") + 1
+            cmd[i] = (f"[0:v]{source_format(meta)}[ka0];" + cmd[i].replace("[0:v]", "[ka0]").replace(":format=auto", ":format=yuv444")
+                      + f";[out]{finish}[ka_v]")
+            cmd[cmd.index("[out]")] = "[ka_v]"
+        else:
+            i = cmd.index("-vf") + 1
+            cmd[i] = f"{source_format(meta)},{cmd[i]},{finish}"
+        cmd += video_line(alpha_codec) + tag_args(meta) + cfr_args(meta)
+        cmd += audio_line(alpha_codec) if meta.get("audio") else ["-an"]
+        if STATE.hw:
+            note(f"--hw: --alpha-codec {alpha_codec} stays on the CPU (no VideoToolbox encoder writes it with its alpha)")
+    else:
+        cmd += video_args(meta, args.crf, args.preset, convert_matrix=not args.video) + cfr_args(meta)
+        cmd += aac_args() if meta.get("audio") else ["-an"]
+    if cfr_filter(meta):
+        # the conform of a VFR source is the fps filter (in a graph, on the main picture as it is
+        # decoded): the encoder line's -fps_mode cfr alone let a frame run up to two frames late (#512)
+        if "-filter_complex" in cmd:
+            i = cmd.index("-filter_complex") + 1
+            cmd[i] = cfr_at_input(cmd[i], meta)
+        else:
+            i = cmd.index("-vf") + 1
+            cmd[i] = with_cfr(cmd[i], meta)
     dropped_streams = run_keeping_subtitles(cmd, output)
     if not STATE.dry_run:
         result = probe(output, role="output")
         info(f"wrote {output} ({fmt_secs(result['duration'])})")
-    emit(output, dropped_non_av_streams=dropped_streams, **({"font_used": font_used} if args.text else {}))
+    extra = {"dropped_non_av_streams": dropped_streams, **({"font_used": font_used} if args.text else {})}
+    if not STATE.dry_run:
+        # one instant: the position is fixed, so the box is the same wherever the layer is on
+        # screen -- the end of its fade-in (halfway when the window is shorter), or its first
+        # placed piece; a moving or keyed --video covers what its frame at that instant does
+        s0 = start or 0.0
+        at = placements[0][2] if args.video and placements else s0 + args.fade
+        extra["placement"] = measure_placement(cmd, meta, result["video"], [min(at, (s0 + end) / 2) if end else at])
+    # a layer adds coverage: with --keep-alpha the written alpha is at or above the main input's in
+    # every frame; without it, an output that lost the main input's used alpha fails the `alpha` step
+    alpha_report(args, alpha_codec, src_alpha, output, extra, composite=True)
+    emit(output, **extra)
     return 0
 
 

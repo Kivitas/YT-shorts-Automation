@@ -34,27 +34,36 @@ Examples:
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
-import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from _platforms import (PLATFORMS, PLATFORM_CHOICES, ASS_SCRIPT_HEIGHT, ass_units,
                         resolve as resolve_platform)
-from _ass_overlay import EMOJI_SENTINEL, emoji_placeholder, ass_escape
-from _common import emoji_filter_chain, EMOJI_ASSET_HINT, emoji_asset_for, emoji_codepoint_name, emoji_support, resolve_emoji_assets, ADVANCE_EM, LATIN_EM, NO_SPACE_SCRIPTS, _char_em, char_script, text_width_em, emoji_clusters, has_emoji, detect_script, BIDI_SCRIPTS, STATE, brand_states_font, script_font_for_text, signed_time_arg, brand_caption_style, color_hex, drawn_chain, label_chain, load_brand, rgb_chain_to_bt709, video_args, add_common, apply_common, emit, aac_args, cfr_args, default_output, die, escape_filter_path, ffmpeg_base, fmt_srt_time, fmt_smpte_time, info, MissingFpsError, parse_time, probe, run, x264_args, X264_PRESETS, read_text_or_die, fmt_secs, refuse_existing_outputs
+from _ass_overlay import (EMOJI_SENTINEL, ass_base_encoding, emoji_placeholder, ass_escape_markup,
+                          strip_srt_markup, reinsert_srt_markup, carry_srt_markup, srt_alignment)
+from _common.emit import refuse  # noqa: E402
+from _common.emoji import emoji_missing_asset_note, emoji_mono_on_colour_note
+from _common import SHAPING_SCRIPTS, require_filter, emoji_filter_chain, EMOJI_ASSET_HINT, emoji_asset_for, emoji_codepoint_name, emoji_support, resolve_emoji_assets, NO_SPACE_SCRIPTS, char_script, text_width_em, emoji_clusters, has_emoji, detect_script, BIDI_SCRIPTS, STATE, brand_states_font, refuse_unread, refuse_bad_lang, LANG_TOKEN_RE, script_font_for_text, signed_time_arg, brand_caption_style, color_hex, drawn_chain, layer_base_chain, load_brand, overlay_format, rgb_chain_to_bt709, video_args, add_common, apply_common, emit, aac_args, cfr_args, cfr_at_input, with_cfr, default_output, die, escape_filter_path, ffmpeg_base, fmt_smpte_time, info, MissingFpsError, TimeFieldError, parse_time, probe, run, X264_PRESETS, read_text_or_die, fmt_secs, refuse_existing_outputs, guard_sidecar, write_sidecar, fps_value
 # The line breaker, lifted into _common/text.py in 1.16.0 so graphics.py can use the same rules.
 # The ASR bridge and the SRT reader/writer live in _common.asr since 1.17 (silence.py --filler
 # shares them). They stay caption.py's public names -- every caller and test that reached for
 # caption.parse_srt / caption.transcribe / caption.whisper_word_timings before 1.17 still does.
 from _common import asr as _asr
 from _common.asr import ENGINE_CHOICES
-from _common.emit import warn
-from _common.fonts import font_choice, record_font_choice
+from _common.decision import ntsc_rate
+from _common.emit import file_origin, note, own_end, warn
+from _common.placement import measure_placement, sample_cues
+from _common.probe import display_size, sound_clock, square_pixels, square_pixels_note
+from _common.runner import carried_stream_maps, refuse_output_is_input, same_file, subtitle_codec_for, subtitle_container_holds
+from _common.fonts import font_choice, fonts_dir_face, record_font_choice, require_font_file
 from _common import (ASR_INSTALL_HINT, die_no_engine, parse_srt, transcribe, whisper_word_timings,
                      write_srt)
+from _common.asr import srt_file_blocks
+from _common.runner import absent_word, normalize_text
 from _common import (SAFE_WIDTH_FRACTION, ORPHAN_MIN_EM, WRAP_MODES, wrap_text, wrap_variants, best_break,
                      fit_size, line_em_for_size, MIN_CAPTION_FRACTION,
                      break_penalty, _is_weak_line, _atoms, _join, _break_spaced, _bare_word, _function_words,
@@ -72,26 +81,122 @@ __all__ = ["parse_srt", "write_srt", "transcribe", "whisper_word_timings", "die_
            "text_width_em"]
 
 ALIGN = {"bottom": 2, "top": 8, "center": 5, "bottom-left": 1, "bottom-right": 3, "top-left": 7, "top-right": 9}
+# libass reads a force_style Alignment in the legacy SSA numbering (1-3 bottom, 5-7 top, 9-11
+# middle), not the v4+ numpad one a Style line uses: only the bottom row is the same number in
+# both. Through 3.2.3 the SRT burn passed the numpad value, so --position top landed mid-left,
+# center top-left, top-left top-right (#436, measured on libass 0.17.1 and FFmpeg 9.0.2).
+FORCE_STYLE_ALIGN = {"bottom": 2, "top": 6, "center": 10, "bottom-left": 1, "bottom-right": 3, "top-left": 5, "top-right": 7}
 
 TIME_RE = re.compile(
-    r"^\s*(?P<a>[\d:.,@]+)\s*(?:-->|-|–|to)\s*(?P<b>[\d:.,@]+)\s+(?P<text>.+)$"  # @ = the 1.9 @fps suffix
+    r"^\s*(?P<a>[\d:;.,@]+)\s*(?P<sep>-->|-|–|to)\s*(?P<b>[\d:;.,@]+)\s+(?P<text>.+)$"
 )
+DROP_FRAME_CLOCK = r"\d+:\d+:\d+;"
 
 
-def parse_text_cues(path: str, auto_seconds: float, gap: float, fps: Optional[float] = None) -> List[Tuple[float, float, str]]:
+def cue_times_match(line: str) -> "Optional[re.Match[str]]":
+    """TIME_RE's match of a --text line, or None when the line is caption text. The documented
+    separators are "-" and "-->", and with them bare seconds are times ("0-1.5 Hello"). "to" is
+    also an English word: "3 to 5 apples" is text, so with "to" both sides must be clock times
+    (a ':' in each, "0:03 to 0:05 Hello")."""
+    m = TIME_RE.match(line)
+    if m and m.group("sep") == "to" and not (":" in m.group("a") and ":" in m.group("b")):
+        return None
+    if m and any(";" in token and not re.match(DROP_FRAME_CLOCK, token) for token in (m.group("a"), m.group("b"))):
+        return None
+    return m
+
+
+# an SRT timing line: the times alone, the cue text on the lines after it
+DROP_FRAME_RE = re.compile(r"^\s*(?:\d[\d:.,]*(?:@[^\s-]+)?\s*(?:-->|-|–|to)\s*)?" + DROP_FRAME_CLOCK)
+DROP_FRAME_LABEL = re.compile(r"(\d+):(\d{2}):(\d{2});(\d{2})")
+SRT_TIMING_RE = re.compile(r"^\s*\d+:\d{2}:\d{2}[,.]\d+\s*-->\s*\d+:\d{2}:\d{2}[,.]\d+\s*$")
+# the same line as WebVTT may write it, without the hours: `00:01.000 --> 00:02.000`
+TIMING_ONLY_RE = re.compile(r"^\s*(?:\d+:)?\d{1,2}:\d{2}[,.]\d+\s*-->\s*(?:\d+:)?\d{1,2}:\d{2}[,.]\d+\s*$")
+ASS_SECTIONS = ("[script info]", "[v4+ styles]", "[v4 styles]", "[events]")
+
+
+def refuse_not_a_cue_file(path: str, lines: List[str]) -> None:
+    """--text given a file in another format (#404): read as a cue file, a WebVTT header, an ASS
+    section or a JSON document was burned in line by line, auto-timed 3 s apart. Named by what the
+    file starts with; the SRT timing-line check below catches a file with no such header."""
+    head = next((ln.strip() for ln in lines if ln.strip()), "")
+    cue_shape = "A cue file has one cue per line: `START-END text` (or text alone, timed --auto-seconds apart)"
+    if head.upper().startswith("WEBVTT"):
+        die(f"--text: {path} is a WebVTT subtitle file (it starts with {head[:20]!r}); pass it as --srt, which reads "
+            f"WebVTT (render.py: --srt, not --cues). {cue_shape}", kind="input")
+    if head.lower() in ASS_SECTIONS or head.startswith("Dialogue:"):
+        die(f"--text: {path} is an ASS/SSA subtitle file (it starts with {head[:20]!r}); pass it as --ass, which burns "
+            f"it with the styles inside it (in a render.py project, the captions stage's \"ass\" key). {cue_shape}",
+            kind="input")
+    if head[:1] in "{[":
+        try:
+            doc = json.loads("\n".join(lines))
+        except ValueError:
+            doc = None
+        if isinstance(doc, dict) or (isinstance(doc, list) and doc and isinstance(doc[0], (dict, list))):
+            die(f"--text: {path} is a JSON document, not a cue file. {cue_shape}. A whisper JSON is a transcript: "
+                "caption.py --transcribe writes the cues from the audio", kind="input")
+
+
+def _cue_time(token: str, fps: Optional[float]) -> float:
+    if ";" not in token:
+        return parse_time(token, fps)
+    label, suffix, rate = token.replace(",", ".").partition("@")
+    match = DROP_FRAME_LABEL.fullmatch(label)
+    if not match:
+        raise ValueError(f"bad drop-frame timecode '{token}' (use hh:mm:ss;ff)")
+    if suffix:
+        fps = float(rate)
+    if not fps or not math.isfinite(fps) or fps <= 0:
+        raise MissingFpsError(f"drop-frame timecode '{token}' needs 29.97 or 59.94 fps")
+    exact = ntsc_rate(fps)
+    if exact not in (30000 / 1001, 60000 / 1001):
+        raise ValueError(f"drop-frame timecode '{token}' needs 29.97 or 59.94 fps, got {fps:g}")
+    h, m, s, frame = map(int, match.groups())
+    nominal = round(exact)
+    dropped = nominal // 15
+    if m > 59 or s > 59 or frame >= nominal or (s == 0 and m % 10 and frame < dropped):
+        raise ValueError(f"drop-frame timecode '{token}' is not a valid label at {fps:g} fps")
+    minutes = h * 60 + m
+    return ((minutes * 60 + s) * nominal + frame - dropped * (minutes - minutes // 10)) / exact
+
+
+def parse_text_cues(path: str, auto_seconds: float, gap: float, fps: Optional[float] = None, *,
+                    source_fps: Optional[float] = None, source_vfr: bool = False) -> List[Tuple[float, float, str]]:
     cues: List[Tuple[float, float, str]] = []
+    mismatch = None
     cursor = 0.0
-    for raw in read_text_or_die(path, "--text").lstrip("\ufeff").splitlines(True):
-        line = raw.rstrip("\n")
+    # split at "\n" only: splitlines() also breaks a cue at U+2028, U+0085, \v and \f, which
+    # made the rest of the line an auto-timed cue of its own
+    lines = read_text_or_die(path, "--text").split("\n")
+    refuse_not_a_cue_file(path, lines)
+    for n, raw in enumerate(lines, 1):
+        if TIMING_ONLY_RE.match(raw) and not SRT_TIMING_RE.match(raw):
+            # WebVTT's short form (no hours), in a file without the WEBVTT header
+            die(f"--text: {path} is a subtitle file, not a cue file (line {n} is a timing line with no text: "
+                f"'{raw.strip()}'); pass it as --srt (render.py: --srt, not --cues)", kind="input")
+        if SRT_TIMING_RE.match(raw):
+            # a cue file puts the text on the line with its times; this line has the times alone, so
+            # the file is an SRT. Read as a cue file, its numbers and timing lines would be burned in
+            # as captions, auto-timed 3 s apart (#396)
+            die(f"--text: {path} is an SRT file (line {n} is a timing line with no text: "
+                f"'{raw.strip()}'); pass it as --srt (render.py: --srt, not --cues)", kind="input")
+        if DROP_FRAME_RE.match(raw) and not cue_times_match(raw):
+            die(f"--text: line {n} has malformed drop-frame timing; give two times and caption text", kind="input")
+    for line in lines:
         if not line.strip():
             continue
-        m = TIME_RE.match(line)
+        m = cue_times_match(line)
         if m:
             try:
-                start, end = parse_time(m.group("a"), fps), parse_time(m.group("b"), fps)
+                start, end = _cue_time(m.group("a"), fps), _cue_time(m.group("b"), fps)
             except MissingFpsError as e:
                 die(f"cue '{line}': {e} -- pass --fps, or --input's own fps is used automatically when given")
-            except ValueError:
+            except TimeFieldError as e:
+                die(f"cue '{line}': {e}")
+            except ValueError as exc:
+                if ";" in m.group("a") or ";" in m.group("b"):
+                    die(str(exc))
                 # TIME_RE matched (so m.group("text") is the real cue text, not the broken
                 # timestamp), but one of the two timestamps itself failed to parse (e.g. a
                 # malformed "00:00:03.15.999") -- falling back to `line.strip()` here used to
@@ -100,6 +205,19 @@ def parse_text_cues(path: str, auto_seconds: float, gap: float, fps: Optional[fl
                 start, end, text = cursor, cursor + auto_seconds, m.group("text").strip()
             else:
                 text = m.group("text").strip()
+                for token, chosen in ((m.group("a"), start), (m.group("b"), end)):
+                    label, suffix, rate = token.replace(",", ".").partition("@")
+                    if not source_fps or not (";" in label or label.count(":") == 3):
+                        continue
+                    cue_fps = float(rate) if suffix else fps
+                    if not cue_fps or abs(ntsc_rate(cue_fps) - ntsc_rate(source_fps)) <= 0.005:
+                        continue
+                    if mismatch is None or chosen > mismatch[0]:
+                        try:
+                            drift = None if source_vfr else chosen - _cue_time(label, source_fps)
+                        except ValueError:
+                            drift = None
+                        mismatch = (chosen, cue_fps, drift, label)
         else:
             start, end, text = cursor, cursor + auto_seconds, line.strip()
         if end <= start:
@@ -109,6 +227,13 @@ def parse_text_cues(path: str, auto_seconds: float, gap: float, fps: Optional[fl
         cursor = end + gap
     if not cues:
         die(f"no cues found in {path}")
+    if mismatch:
+        _, cue_fps, drift, label = mismatch
+        impact = (f"{drift:+.3f}s at {label} compared with the source-rate reading" if drift is not None
+                  else f"no source-rate offset can be calculated for {label}")
+        warn(f"caption timecode uses {cue_fps:g} fps; input probes at {source_fps:g} fps ({impact})",
+             "caption_timecode_rate_mismatch", cue_fps=cue_fps, source_fps=source_fps,
+             cue_timecode=label, drift_seconds=round(drift, 6) if drift is not None else None)
     return cues
 
 
@@ -125,8 +250,12 @@ def word_durations_from_audio(video: str, start: float, end: float, n_words: int
     if n_words <= 1:
         return [total_cs]
     ffmpeg = require_tool("ffmpeg")
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{start:.3f}", "-i", video,
-           "-map", f"0:a:{audio_stream}", "-t", f"{end - start:.3f}", "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]
+    # -copyts and the shift: an MPEG-TS/PS counts a sound-only decode from the sound's own start (#787)
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-copyts", "-ss", f"{start:.3f}", "-i", video,
+           "-map", f"0:a:{audio_stream}", "-t", f"{end - start:.3f}", "-vn",
+           # a sound that starts late is padded to its place on the file's clock (#414)
+           "-af", sound_clock(probe(video, required=False), start),
+           "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]
     proc = run_analysis(cmd, check=False, text=False)  # under --timeout like every other measurement
     n = len(proc.stdout) // 2
     if proc.returncode != 0 or n < 800:
@@ -200,7 +329,7 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
         return cues, None
     assets = resolve_emoji_assets(getattr(args, "emoji_assets", None), None, brand)
     want = getattr(args, "emoji", "auto")
-    support = emoji_support(assets, probe=True)
+    support = emoji_support(assets, probe=True, fonts_dir=getattr(args, "fonts_dir", None))
     mode = support["mode"] if want == "auto" else want
     if want == "color" and not support["libass_color"]:
         die("--emoji color: this ffmpeg renders emoji monochrome through libass "
@@ -208,6 +337,16 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
             kind="input")
     if want == "png" and not assets:
         die("--emoji png: no emoji assets directory resolved -- " + EMOJI_ASSET_HINT, kind="input")
+    # --emoji mono asks for the font's glyph, and there is none: empty boxes (tofu) are a failed job
+    # (#395). An auto run takes mode "none" instead, as on a machine with no emoji face at all,
+    # and says why below; --emoji mono never uses assets, so they do not save it
+    if want == "mono" and support.get("libass_glyph") is False:
+        die(f"--emoji mono: this ffmpeg draws no emoji glyph through libass ({support['detail']}), so "
+            f"{len(clusters_all)} emoji would come out as empty boxes -- pass --emoji-assets DIR for colour, "
+            "or --emoji none to leave them out of the drawn text", kind="input")
+    if want == "mono" and support.get("libass_color"):
+        mode = "color"
+        warn(emoji_mono_on_colour_note(support), "emoji_mono_drawn_in_colour")
     plan = {"mode": mode, "count": len(clusters_all),
             "clusters": sorted({emoji_codepoint_name(cl) for cl in clusters_all}),
             "assets": assets, "missing": [], "overlays": []}
@@ -217,7 +356,14 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
             for cl in {cl for _i, cl in emoji_clusters(text)}:
                 text = text.replace(cl, "")
             out.append((start, end, re.sub(r"[ \t]{2,}", " ", text).strip()))
-        info("emoji: stripped from the drawn text (--emoji none)")
+        if want == "auto":
+            why = ("libass draws no emoji glyph on this build (an empty box at best)"
+                   if support.get("libass_glyph") is False else "no face here draws them")
+            msg = (f"emoji: {len(clusters_all)} left out of the drawn text: {why} -- pass --emoji-assets DIR "
+                   "to draw them as PNGs")
+            warn(msg, "emoji_not_drawn", count=len(clusters_all), reason=support.get("detail"))
+        else:
+            info("emoji: stripped from the drawn text (--emoji none)")
         return out, plan
     if mode in ("color", "mono"):
         if mode == "mono":
@@ -227,21 +373,24 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
     # --- the PNG overlay route -------------------------------------------------------------
     if not play_w or not play_h:
         return cues, plan
-    scale = float(getattr(args, "emoji_scale", 1.0) or 1.0)
+    scale = float(getattr(args, "emoji_scale", 1.0))
     # --animate moves the TEXT (\fad/\fscx in the ASS); the PNG has to move with it, or the emoji
     # pops in against a line that is still fading up. These match the \fad values below.
-    fade_in, fade_out = {"fade": (0.2, 0.2), "pop": (0.08, 0.12),
-                         "slide": (0.15, 0.15)}.get(getattr(args, "animate", None) or "none", (0.0, 0.0))
+    fade_in, fade_out = (ms / 1000.0 for ms in ANIMATE_FADE_MS.get(getattr(args, "animate", None) or "none", (0, 0)))
     size_px = args.size * play_h / 288.0
     margin_px = args.margin * play_h / 288.0
     line_h = size_px * 1.2
     box_px = size_px * scale
-    align = ALIGN[args.position]
+    # A62 (#457): libass lays a line out between the Style's MarginL and MarginR (margins_x, the
+    # horizontal safe zone), not --margin, which is the vertical distance: a left-aligned PNG was
+    # drawn over the first words and a right-aligned one left of its gap
+    margin_l, margin_r = margins_x(args, play_w)
     out_cues = []
     for start, end, text in cues:
         lines = _cue_lines(text)
         n = len(lines)
         new_lines = []
+        align = srt_alignment(text) or ALIGN[args.position]   # a cue's {\anN} moves its emoji too
         for i, line in enumerate(lines):
             if align in (7, 8, 9):
                 y_top = margin_px + i * line_h
@@ -249,17 +398,17 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
                 y_top = play_h / 2.0 - (n * line_h) / 2.0 + i * line_h
             else:
                 y_top = play_h - margin_px - (n - i) * line_h
-            line_w = text_width_em(line, scale) * size_px
+            line_w = text_width_em(strip_srt_markup(line), scale) * size_px
             if align in (1, 4, 7):
-                x0 = margin_px
+                x0 = float(margin_l)
             elif align in (3, 6, 9):
-                x0 = play_w - margin_px - line_w
+                x0 = play_w - margin_r - line_w
             else:
-                x0 = (play_w - line_w) / 2.0
+                x0 = margin_l + (play_w - margin_l - margin_r - line_w) / 2.0
             # libass lays an RTL line out right-to-left, so the LOGICAL prefix of a cluster
             # occupies the RIGHT end of the rendered line. Measuring the prefix from the left
             # edge put the PNG on top of the text, mirrored, on every Arabic/Hebrew cue (1.15.0).
-            rtl = detect_script(line) in BIDI_SCRIPTS
+            rtl = detect_script(strip_srt_markup(line)) in BIDI_SCRIPTS
             rebuilt = ""
             cursor = 0
             for idx, cluster in emoji_clusters(line):
@@ -272,6 +421,7 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
                     rebuilt += line[cursor:idx + len(cluster)]
                     cursor = idx + len(cluster)
                     continue
+                prefix = strip_srt_markup(prefix)   # a tag before the emoji takes no room
                 if rtl:
                     x = x0 + line_w - text_width_em(prefix + cluster, scale) * size_px
                 else:
@@ -297,8 +447,7 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
             "--emoji-max raises it); ffmpeg's filter graph and the per-frame cost both grow "
             "linearly -- split the job, or use --emoji none", kind="input")
     if plan["missing"]:
-        warn("no PNG in the assets directory for " + ", ".join(plan["missing"]) +
-             " -- those clusters are drawn by the text font instead", "emoji_assets_missing", missing=list(plan["missing"]))
+        warn(emoji_missing_asset_note(plan["missing"], support), "emoji_assets_missing", missing=list(plan["missing"]))
     plan["box_px"] = int(round(box_px))
     return out_cues, plan
 
@@ -306,14 +455,18 @@ def plan_emoji(cues, args, play_w, play_h, brand=None):
 def layout_cues(cues: List[Tuple[float, float, str]], *, max_em: Optional[float], max_lines: int,
                 min_duration: float, offset: float, wrap: str = "phrase",
                 lang: Optional[str] = None, per_cue_em: Optional[List[Optional[float]]] = None,
-                per_cue_size: Optional[List[int]] = None) -> Tuple[List[Tuple[float, float, str]], dict]:
+                per_cue_size: Optional[List[int]] = None,
+                picture_end: Optional[float] = None) -> Tuple[List[Tuple[float, float, str]], dict]:
     """Shift, wrap, split and lengthen cues so they can actually be read.
 
     `offset` moves every cue (a transcript that runs early/late); `max_em` wraps each cue to the
     safe area at the chosen size (None when no video geometry is known, e.g. --write-srt alone);
     a cue needing more than `max_lines` lines is split into consecutive cues sharing its time in
     proportion to their text; a cue shorter than `min_duration` is lengthened, never past the next
-    cue's start. Returns the new cues and a count of what changed.
+    cue's start or the picture's end (#776). A cue that starts before `picture_end` and would end
+    after it, lengthened or as asked, ends with the picture and is named in `stats["held"]`; one
+    that starts at or after it keeps its own times.
+    Returns the new cues and a count of what changed.
 
     `per_cue_em` (--fit-size-scope cue) gives cue i its OWN line budget instead of the file's:
     a cue drawn at a larger size has a narrower line in em, and wrapping it to the file-wide
@@ -349,9 +502,12 @@ def layout_cues(cues: List[Tuple[float, float, str]], *, max_em: Optional[float]
             # greedy wrap would have given (`rebalanced`) and what 1.15's wrap would have
             # given (`phrase_breaks`). Three wrap_text() calls re-ran the atomiser each time.
             sliced_atoms: List[int] = []
-            lines, greedy, measured = wrap_variants(text, own_em, mode=wrap, lang=lang,
+            # SRT markup (<i>, <font color>, {\an8}) is not text: the wrap measures and breaks
+            # the words a viewer reads, and the tags go back next to the characters they styled
+            plain = strip_srt_markup(text)
+            lines, greedy, measured = wrap_variants(plain, own_em, mode=wrap, lang=lang,
                                                      slice_overlong=True, sliced=sliced_atoms)
-            if lines != [l for l in text.split("\n") if l.strip()]:
+            if lines != [l for l in plain.split("\n") if l.strip()]:
                 stats["wrapped"] += 1
             if sliced_atoms:
                 # the escape hatch fired: a word or run with no break point the wrapper may use
@@ -366,30 +522,40 @@ def layout_cues(cues: List[Tuple[float, float, str]], *, max_em: Optional[float]
                 stats["rebalanced"] += 1
             if wrap != "measured" and lines != measured:
                 stats["phrase_breaks"] += 1
+            marked = reinsert_srt_markup(text, lines) if plain != text else lines
             if len(lines) > max_lines:
                 chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
                 weights = [max(1.0, sum(len(l) for l in c)) for c in chunks]
                 total_w = sum(weights)
+                pieces = carry_srt_markup(["\n".join(marked[i:i + max_lines])
+                                           for i in range(0, len(marked), max_lines)])
                 t = start
-                for chunk, weight in zip(chunks, weights):
+                for piece, weight in zip(pieces, weights):
                     seg = (end - start) * weight / total_w
-                    staged.append((t, min(end, t + seg), "\n".join(chunk)))
+                    staged.append((t, min(end, t + seg), piece))
                     staged_sizes.append(own_size)
                     t += seg
                 stats["split"] += len(chunks) - 1
                 continue
-            text = "\n".join(lines)
+            text = "\n".join(marked)
         staged.append((start, end, text))
         staged_sizes.append(own_size)
     out: List[Tuple[float, float, str]] = []
+    held: List[str] = []
     for i, (start, end, text) in enumerate(staged):
+        new_end = end
         if min_duration and end - start < min_duration:
             limit = staged[i + 1][0] if i + 1 < len(staged) else None
-            new_end = start + min_duration if limit is None else min(start + min_duration, limit)
-            if new_end > end:
-                stats["extended"] += 1
-                end = new_end
-        out.append((start, end, text))
+            new_end = max(end, start + min_duration if limit is None else min(start + min_duration, limit))
+        if picture_end is not None and start < picture_end < new_end:
+            held.append(f"cue {i + 1} ends with the picture at {picture_end:.3f} s, not at {new_end:.3f} s "
+                        + ("(--min-duration)" if new_end > end else "(its own end)"))
+            new_end = picture_end
+        elif picture_end is not None and start >= picture_end:
+            new_end = end  # wholly after the picture: kept as asked, never lengthened past it
+        stats["extended"] += new_end > end
+        out.append((start, new_end, text))
+    stats["held"] = held
     if per_cue_size is not None:
         stats["cue_sizes"] = staged_sizes
     return out, stats
@@ -464,29 +630,37 @@ def safe_width_fraction(args, play_w: Optional[int]) -> float:
     return max(0.05, (play_w - left - right) / float(play_w))
 
 
+def line_fraction(args, play_w: Optional[int]) -> float:
+    """The width fraction one line is wrapped to: safe_width_fraction, narrowed under
+    --karaoke-style word by --karaoke-scale.
+
+    --karaoke-style word scales its active word up by --karaoke-scale and freezes the line break
+    (WrapStyle: 2 in write_ass) so libass can never re-wrap around that scale-up. The budget is
+    narrowed by the same factor so the longest wrapped line -- computed at the UNscaled width --
+    still fits once its active word is drawn --karaoke-scale%% larger; without this, a line that
+    exactly filled the safe width would overflow it the moment its emphasised word appears. The
+    size fit measures against the same budget, or a cue it reported as fitting was split by the
+    layout after it (A58, #457).
+    """
+    frac = safe_width_fraction(args, play_w)
+    if getattr(args, "karaoke", False) and getattr(args, "karaoke_style", "sweep") == "word":
+        frac = frac / max(1.0, getattr(args, "karaoke_scale", 112) / 100.0)
+    return frac
+
+
 def max_line_em(args, play_w: Optional[int], play_h: Optional[int]) -> Optional[float]:
     """How many em fit on one caption line at the chosen size, or None without video geometry.
 
     --size is in ASS points against a 288-line script (what libass's force_style uses), so the
-    rendered pixel size is size * play_h / 288.
-
-    --karaoke-style word scales its active word up by --karaoke-scale and freezes the line break
-    (WrapStyle: 2 in write_ass) so libass can never re-wrap around that scale-up. The budget here
-    is narrowed by the same factor so the longest wrapped line -- computed at the UNscaled width --
-    still fits once its active word is drawn --karaoke-scale%% larger; without this, a line that
-    exactly filled the safe width would overflow it the moment its emphasised word appears.
+    rendered pixel size is size * play_h / 288; the width is line_fraction's.
     """
-    em = line_em_for_size(args.size, play_w, play_h,
-                          safe_fraction=safe_width_fraction(args, play_w))
-    if em is not None and getattr(args, "karaoke", False) and getattr(args, "karaoke_style", "sweep") == "word":
-        em = em / max(1.0, getattr(args, "karaoke_scale", 112) / 100.0)
-    return em
+    return line_em_for_size(args.size, play_w, play_h, safe_fraction=line_fraction(args, play_w))
 
 
 def parse_ass_dialogue(path: str) -> str:
     """The spoken text of an ASS file, for script detection -- style/override blocks stripped."""
     text = []
-    for line in read_text_or_die(path, "--ass").lstrip("\ufeff").splitlines():
+    for line in read_text_or_die(path, "--ass").split("\n"):
         if not line.startswith("Dialogue:"):
             continue
         fields = line.split(",", 9)
@@ -508,7 +682,7 @@ def parse_ass_cues(path: str, stats: Optional[dict] = None) -> List[Tuple[float,
     # the [Events] Format line names the columns; Text is always last (libass reads it the same
     # way), and a file without one gets the standard ten
     names = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
-    for line in read_text_or_die(path, "--ass").lstrip("\ufeff").splitlines():
+    for line in read_text_or_die(path, "--ass").split("\n"):
         if line.startswith("Format:") and "text" in line.lower():
             names = [n.strip().lower() for n in line.partition(":")[2].split(",")]
             continue
@@ -531,7 +705,7 @@ def parse_ass_cues(path: str, stats: Optional[dict] = None) -> List[Tuple[float,
 
 
 def cue_text_visible(text: str) -> bool:
-    return bool((text or "").strip())
+    return bool(strip_srt_markup(text or "").strip())   # `<i></i>` draws nothing
 
 
 def count_visible_cues(cues, duration) -> Tuple[int, int]:
@@ -552,8 +726,9 @@ def count_visible_cues(cues, duration) -> Tuple[int, int]:
 def shift_ass_file(src: str, dst: str, offset: float) -> Tuple[int, int]:
     """Copy an ASS file with every Dialogue start/end moved by `offset` seconds; (lines shifted,
     Dialogue lines copied unshifted because their timestamps could not be read)."""
-    text, n, unshifted = shift_ass_text(Path(src).read_text(encoding="utf-8-sig"), offset)
-    Path(dst).write_text(text, encoding="utf-8-sig")
+    # read as the dry run reads it: a file that is not UTF-8 is refused as kind input on both
+    text, n, unshifted = shift_ass_text(read_text_or_die(src, "--ass"), offset)
+    write_sidecar(dst, text, encoding="utf-8-sig")
     return n, unshifted
 
 
@@ -572,7 +747,9 @@ def shift_ass_text(source: str, offset: float) -> Tuple[str, int, int]:
 
     n = unshifted = 0
     out = []
-    for line in source.splitlines():
+    # lines end at "\n" only (libass reads them so); a U+2028 inside a Dialogue's text is text
+    body = normalize_text(source)
+    for line in (body[:-1] if body.endswith("\n") else body).split("\n"):
         if line.startswith("Dialogue:"):
             head, sep, rest = line.partition(":")
             fields = rest.split(",")
@@ -592,35 +769,150 @@ def shift_ass_text(source: str, offset: float) -> Tuple[str, int, int]:
 
 
 def word_durations_from_timings(words: List[Tuple[float, float, str]], start: float, end: float,
-                                n_words: int) -> Optional[List[int]]:
-    """Centiseconds per word for one cue, from real word timings; None when they don't cover it."""
+                                n_words: int) -> Optional[Tuple[int, List[int]]]:
+    """(lead, centiseconds per word) for one cue from real word timings; None when they don't
+    cover it. `lead` is the silence between the cue's start and its first word: the highlight
+    waits for it rather than starting at the cue and running ahead of the speech by that much
+    (A59, #457)."""
     inside = [w for w in words if w[1] > start + 0.01 and w[0] < end - 0.01]
     if len(inside) != n_words or n_words <= 0:
         return None
     total_cs = max(1, int(round((end - start) * 100)))
-    bounds = [max(start, inside[0][0])] + [max(start, min(end, w[1])) for w in inside]
+    first = min(end, max(start, inside[0][0]))
+    lead = int(round((first - start) * 100))
+    bounds = [first] + [max(first, min(end, w[1])) for w in inside]
     out = [max(1, int(round((bounds[i + 1] - bounds[i]) * 100))) for i in range(n_words)]
-    out[-1] += total_cs - sum(out)
+    out[-1] += total_cs - lead - sum(out)
     if out[-1] < 1:
         return None
-    return out
+    return lead, out
 
 
-def _karaoke_word_durations(args, video: Optional[str], start: float, end: float, n_words: int) -> List[int]:
-    """Centiseconds per word for one cue, shared by --karaoke-style sweep and word.
+def _karaoke_word_durations(args, video: Optional[str], start: float, end: float,
+                            n_words: int) -> Tuple[int, List[int]]:
+    """(lead, centiseconds per word) for one cue, shared by --karaoke-style sweep and word.
 
     Real word timings from the transcript beat both the energy estimate and the even split --
-    they are what the speaker actually did, not a proxy for it.
+    they are what the speaker actually did, not a proxy for it. Only they carry a lead (the
+    silence before the first word); the other two share the whole cue out from its start.
     """
     dur_cs = max(1, int(round((end - start) * 100)))
-    durs = word_durations_from_timings(getattr(args, "_word_timings", None) or [], start, end, n_words)
-    if durs is None:
-        if getattr(args, "karaoke_timing", "even") == "energy" and video:
-            durs = word_durations_from_audio(video, start, end, n_words, getattr(args, "audio_stream", 0))
+    timed = word_durations_from_timings(getattr(args, "_word_timings", None) or [], start, end, n_words)
+    if timed is not None:
+        return timed
+    if getattr(args, "karaoke_timing", "even") == "energy" and video:
+        return 0, word_durations_from_audio(video, start, end, n_words, getattr(args, "audio_stream", 0))
+    per = max(1, dur_cs // max(1, n_words))
+    return 0, [per] * n_words
+
+
+def shift_words(words: List[Tuple[float, float, str]], offset: float) -> List[Tuple[float, float, str]]:
+    """Word timings moved by --offset, as the cues they belong to are (#505): the offset corrects a
+    transcript that runs early or late against the sound, and its word timings come from the same
+    transcript."""
+    if not offset:
+        return list(words or [])
+    return [(s + offset, e + offset, w) for s, e, w in (words or [])]
+
+
+# A `{...}` that ffmpeg's SRT reader passes on to libass as text, where it is an override block and
+# draws nothing: not `{\...}` (ffmpeg removes those itself), not a MicroDVD `{y:i}` style code, not
+# the `\{` escape
+SRT_HIDDEN_BRACES_RE = re.compile(r"(?<!\\)\{(?!\\)(?![CcFfoPSsYy]:)[^{}]*\}")
+
+
+# --animate's envelope in ms (fade in, fade out), and the slide's rise: one table for the ASS
+# below and the emoji PNGs that ride it (plan_emoji)
+ANIMATE_FADE_MS = {"fade": (200, 200), "pop": (80, 120), "slide": (150, 150)}
+SLIDE_MS = 250
+
+
+def line_anchor(align: int, play_w: int, play_h: int, margin: int, margin_l: int, margin_r: int) -> Tuple[int, int]:
+    """The point libass anchors a line of alignment `align` (numpad) at, from the Style's margins:
+    what a `\\move` has to end on so that --animate slide lands where the line is drawn without it
+    (A56, #457: the slide always ended at the bottom centre)."""
+    if align in (1, 4, 7):
+        x = margin_l
+    elif align in (3, 6, 9):
+        x = play_w - margin_r
+    else:
+        x = margin_l + (play_w - margin_l - margin_r) // 2
+    if align in (7, 8, 9):
+        y = margin
+    elif align in (4, 5, 6):
+        y = play_h // 2
+    else:
+        y = play_h - margin
+    return x, y
+
+
+def animate_fx(kind: str, o: int, e: int, dur: int, anchor: Tuple[int, int], rise: int) -> str:
+    """The --animate override for an event shown from `o` to `e` ms into a cue `dur` ms long.
+
+    A whole cue (o == 0, e == dur) gets the envelope it always had. --karaoke-style word draws a
+    cue as one event per word: each gets the part of the cue's one envelope that falls inside it,
+    started where the event before left it, so the fade-out comes at the cue's end and not at the
+    end of the first word, and a slide or a pop does not restart or jump at a word (A57, #457)."""
+    if kind not in ANIMATE_FADE_MS:
+        return ""
+    fin, fout = ANIMATE_FADE_MS[kind]
+    x, y2 = anchor
+    y1 = y2 + rise
+    whole = o == 0 and e == dur
+    if whole:
+        fade = "\\fad(%d,%d)" % (fin, fout)
+    else:
+        out_at = dur - fout
+
+        def alpha(t: float) -> int:
+            a = 0.0
+            if t < fin:
+                a = 255.0 * (1.0 - t / float(fin))
+            if t > out_at and fout:
+                a = max(a, 255.0 * (t - out_at) / float(fout))
+            return int(round(min(255.0, max(0.0, a))))
+        if o >= fin and e <= out_at:
+            fade = ""
         else:
-            per = max(1, dur_cs // max(1, n_words))
-            durs = [per] * n_words
-    return durs
+            a1 = alpha(o)
+            t2 = max(0, fin - o)
+            t3 = max(t2, out_at - o)
+            fade = "\\fade(%d,%d,255,0,%d,%d,%d)" % (a1, a1 if o > out_at else 0, t2, t3, max(t3, dur - o))
+    if kind == "fade":
+        tags = fade
+    elif kind == "pop":
+        if o == 0:
+            scale = "\\fscx60\\fscy60\\t(0,120,\\fscx110\\fscy110)\\t(120,200,\\fscx100\\fscy100)"
+        elif o < 120:
+            v = int(round(60 + 50 * o / 120.0))
+            scale = ("\\fscx%d\\fscy%d\\t(0,%d,\\fscx110\\fscy110)\\t(%d,%d,\\fscx100\\fscy100)"
+                     % (v, v, 120 - o, 120 - o, 200 - o))
+        elif o < 200:
+            v = int(round(110 - 10 * (o - 120) / 80.0))
+            scale = "\\fscx%d\\fscy%d\\t(0,%d,\\fscx100\\fscy100)" % (v, v, 200 - o)
+        else:
+            scale = ""
+        tags = fade + scale
+    else:
+        if o == 0:
+            move = "\\move(%d,%d,%d,%d,0,%d)" % (x, y1, x, y2, SLIDE_MS)
+        elif o < SLIDE_MS:
+            move = "\\move(%d,%d,%d,%d,0,%d)" % (x, int(round(y1 + (y2 - y1) * o / float(SLIDE_MS))), x, y2, SLIDE_MS - o)
+        else:
+            move = "\\pos(%d,%d)" % (x, y2)
+        tags = fade + move
+    return "{" + tags + "}" if tags else ""
+
+
+# an override block this file wrote (a converted SRT tag), not the escaped `\{` a user typed
+_OVERRIDE_BLOCK_RE = re.compile(r"(?<!\\)\{\\[^{}]*\}")
+
+
+def _karaoke_word(token: str) -> bool:
+    """Does this space-separated Dialogue token hold something a viewer reads? An emoji
+    placeholder does not, and neither does a lone converted tag (`{\\i1}` from `<i> Hello`):
+    neither gets a share of the cue's time or a highlight of its own."""
+    return bool(_OVERRIDE_BLOCK_RE.sub("", token).strip(EMOJI_SENTINEL))
 
 
 def write_ass(cues: List[Tuple[float, float, str]], path: str, args, play_w: int, play_h: int, video: str = None) -> None:
@@ -640,18 +932,21 @@ def write_ass(cues: List[Tuple[float, float, str]], path: str, args, play_w: int
     primary = ass_color(args.highlight_color if args.karaoke else args.color)
     secondary = ass_color(args.color)
     outline = ass_color(args.outline_color)
-    back = ass_color(args.outline_color, 0x80)
+    back_alpha = 0x80     # the --box colour is half transparent; an emoji placeholder restores it
+    back = ass_color(args.outline_color, back_alpha)
     word_style = args.karaoke and getattr(args, "karaoke_style", "sweep") == "word"
     word_past = ass_color(args.color)
     word_active = ass_color(args.highlight_color)
     word_upcoming = ass_color(args.upcoming_color)
     word_bord = f"{args.outline * scale * (max(1.0, args.karaoke_scale) / 100.0):.2f}"
+    style_bord = f"{args.outline * scale:.2f}"
     word_scale = int(round(args.karaoke_scale))
     # --karaoke-style word emits one Dialogue per word carrying the WHOLE cue with explicit \N
     # breaks (the layout's own fixed line list -- see max_line_em's docstring). WrapStyle: 2 tells
     # libass to honour only those explicit breaks and never re-wrap: with WrapStyle: 0 (the sweep
     # default, unchanged), scaling the active word up would re-flow the line and it would visibly
     # jump every time the highlight advances (the trap the issue this implements is filed against).
+    encoding = ass_base_encoding(strip_srt_markup(text) for _, _, text in cues)
     header = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {play_w}", f"PlayResY: {play_h}",
         # YCbCr Matrix: None -- the colours are RGB, to be put in the video's own matrix: FFmpeg 8.x's
@@ -659,7 +954,7 @@ def write_ass(cues: List[Tuple[float, float, str]], path: str, args, play_w: int
         f"WrapStyle: {2 if word_style else 0}", "ScaledBorderAndShadow: yes", "YCbCr Matrix: None", "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Default,{ass_font_name(args.font)},{size},{primary},{secondary},{outline},{back},{-1 if args.bold else 0},0,0,0,100,100,0,0,{3 if args.box else 1},{args.outline * scale:.1f},{args.shadow * scale:.1f},{ALIGN[args.position]},{margin_l},{margin_r},{margin},1",
+        f"Style: Default,{ass_font_name(args.font)},{size},{primary},{secondary},{outline},{back},{-1 if args.bold else 0},0,0,0,100,100,0,0,{3 if args.box else 1},{args.outline * scale:.1f},{args.shadow * scale:.1f},{ALIGN[args.position]},{margin_l},{margin_r},{margin},{encoding}",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     lines = []
@@ -672,14 +967,14 @@ def write_ass(cues: List[Tuple[float, float, str]], path: str, args, play_w: int
         # escapes for the braces, so 1.15 escapes them (ass_escape) rather than deleting them:
         # a cue that says "use {curly} braces" is read out with its braces, and still cannot open
         # an override block. Newlines become \N in the same pass.
-        text = ass_escape(text)
-        fx = ""
-        if args.animate == "fade":
-            fx = "{\\fad(200,200)}"
-        elif args.animate == "pop":
-            fx = "{\\fad(80,120)\\fscx60\\fscy60\\t(0,120,\\fscx110\\fscy110)\\t(120,200,\\fscx100\\fscy100)}"
-        elif args.animate == "slide":
-            fx = "{\\fad(150,150)\\move(%d,%d,%d,%d,0,250)}" % (play_w // 2, play_h - margin + int(30 * scale), play_w // 2, play_h - margin)
+        # SRT markup is the exception (#X2): <i>/<b>/<u>/<s>, <font color> and {\anN} become the
+        # overrides ffmpeg's SRT reader gives them, so this route draws what the plain one draws
+        # the line's anchor for --animate slide: the cue's own {\anN} first, as libass reads it
+        anchor = line_anchor(srt_alignment(text) or ALIGN[args.position], play_w, play_h, margin, margin_l, margin_r)
+        text = ass_escape_markup(text, colour=not args.karaoke)
+        cue_ms = max(1, int(round((end - start) * 100))) * 10
+        fx = animate_fx(args.animate, 0, cue_ms, cue_ms, anchor, int(30 * scale))
+        size_fx = ""
         body = text
         # --fit-size-scope cue: one size per cue, as a leading {\fsN} override. Opt-in only --
         # see fit_size()'s docstring for why a size that changes cue to cue is not the default.
@@ -689,7 +984,8 @@ def write_ass(cues: List[Tuple[float, float, str]], path: str, args, play_w: int
         own_sizes = getattr(args, "_fit_sizes_out", None) or []
         own = own_sizes[cue_index] if cue_index < len(own_sizes) else None
         if own and own != args.size:
-            fx += "{\\fs%d}" % int(round(own * scale))
+            size_fx = "{\\fs%d}" % int(round(own * scale))
+            fx += size_fx
         if args.karaoke and word_style:
             # One Dialogue event per WORD, each carrying the whole cue -- \k/\kf can only
             # interpolate colour, so scaling/emboldening the active word (and a third "upcoming"
@@ -699,57 +995,64 @@ def write_ass(cues: List[Tuple[float, float, str]], path: str, args, play_w: int
             # the active word's larger \fscx/\fscy, which is the jump the issue is filed against.
             line_words = [[w for w in seg.split(" ") if w] for seg in body.split("\\N")]
             flat = [w for lw in line_words for w in lw]
-            real_idx = [i for i, w in enumerate(flat) if w.strip(EMOJI_SENTINEL)]
+            real_idx = [i for i, w in enumerate(flat) if _karaoke_word(w)]
             if not real_idx:
                 # nothing to highlight (an all-emoji or empty cue) -- one plain event, same as
                 # today's karaoke-off rendering, rather than zero Dialogue lines for this cue
                 out_body = body
                 if EMOJI_SENTINEL in out_body:
-                    out_body = out_body.replace(EMOJI_SENTINEL, emoji_placeholder(getattr(args, "_emoji_box_px", size)))
+                    out_body = out_body.replace(EMOJI_SENTINEL, emoji_placeholder(getattr(args, "_emoji_box_px", size), back_alpha))
                 lines.append(f"Dialogue: 0,{t(start)},{t(end)},Default,,0,0,0,,{fx}{out_body}")
                 continue
             n_words = len(real_idx)
-            durs = _karaoke_word_durations(args, video, start, end, n_words)
-            starts_cs, acc = [], 0
-            for d in durs:
-                starts_cs.append(acc)
+            lead, durs = _karaoke_word_durations(args, video, start, end, n_words)
+            # (first cs, cs, active word): the silence before the first word is an event of its
+            # own in which no word is active yet (A59)
+            events, acc = ([(0, lead, -1)] if lead > 0 else []), lead
+            for j, d in enumerate(durs):
+                events.append((acc, d, j))
                 acc += d
-            for j in range(n_words):
-                w_start = start + starts_cs[j] / 100.0
-                w_end = start + (starts_cs[j] + durs[j]) / 100.0
+            span_ms = acc * 10   # the --animate envelope spans the events, first to last
+            for ev_cs, ev_len, j in events:
+                w_start = start + ev_cs / 100.0
+                w_end = start + (ev_cs + ev_len) / 100.0
                 # colour/scale each real word by its rank against the active one (j); an
                 # emoji-placeholder token is never active and just keeps its plain text
                 styled, flat_pos = [], 0
                 for lw in line_words:
                     styled_line = []
                     for w in lw:
-                        if not w.strip(EMOJI_SENTINEL):
+                        if not _karaoke_word(w):
                             styled_line.append(w)
                         else:
                             rank = real_idx.index(flat_pos)
                             if rank < j:
                                 styled_line.append(f"{{\\c{word_past}}}{w}")
                             elif rank == j:
+                                # put back what the active word changed, not {\r}: a reset would
+                                # also drop the cue's own <i>/<b>/colour and a --fit-size \fs
                                 styled_line.append(
-                                    f"{{\\c{word_active}\\fscx{word_scale}\\fscy{word_scale}\\bord{word_bord}}}{w}{{\\r}}")
+                                    f"{{\\c{word_active}\\fscx{word_scale}\\fscy{word_scale}\\bord{word_bord}}}{w}"
+                                    f"{{\\fscx100\\fscy100\\bord{style_bord}}}")
                             else:
                                 styled_line.append(f"{{\\c{word_upcoming}}}{w}")
                         flat_pos += 1
                     styled.append(" ".join(styled_line))
                 out_body = "\\N".join(styled)
                 if EMOJI_SENTINEL in out_body:
-                    out_body = out_body.replace(EMOJI_SENTINEL, emoji_placeholder(getattr(args, "_emoji_box_px", size)))
-                # the size/fit override (\fsN) belongs on every event; the entrance animation
-                # (\fad/\move/pop) only on the cue's FIRST word event -- replaying it on every
-                # later word would re-fade/re-pop the whole cue each time the highlight advances
-                event_fx = fx if j == 0 else (fx[fx.index("{\\fs"):] if "{\\fs" in fx else "")
+                    out_body = out_body.replace(EMOJI_SENTINEL, emoji_placeholder(getattr(args, "_emoji_box_px", size), back_alpha))
+                # the size/fit override (\fsN) belongs on every event; --animate is the cue's one
+                # envelope, and each event takes the part of it that falls inside the event: the
+                # fade-out at the cue's end, the slide and the pop carried on, not restarted (A57)
+                event_fx = animate_fx(args.animate, ev_cs * 10, (ev_cs + ev_len) * 10, span_ms, anchor,
+                                      int(30 * scale)) + size_fx
                 lines.append(f"Dialogue: 0,{t(w_start)},{t(w_end)},Default,,0,0,0,,{event_fx}{out_body}")
             continue
         if args.karaoke:
             # split each line into words and give every word an equal share of the cue (\k is in centiseconds)
             segments = body.split("\\N")
-            words = [w for seg in segments for w in seg.split(" ") if w and w.strip(EMOJI_SENTINEL)]
-            durs = _karaoke_word_durations(args, video, start, end, len(words))
+            words = [w for seg in segments for w in seg.split(" ") if w and _karaoke_word(w)]
+            lead, durs = _karaoke_word_durations(args, video, start, end, len(words))
             it = iter(durs)
             out_segments = []
             for seg in segments:
@@ -758,13 +1061,16 @@ def write_ass(cues: List[Tuple[float, float, str]], path: str, args, play_w: int
                 # past the reserved gap without spending cue time on a glyph nobody sees (rendered
                 # and confirmed -- libass keeps the full gap inside a karaoke run).
                 out_segments.append(" ".join(
-                    ("{\\kf0}" + w) if not w.strip(EMOJI_SENTINEL) else f"{{\\kf{next(it)}}}{w}" for w in ws))
+                    ("{\\kf0}" + w) if not _karaoke_word(w) else f"{{\\kf{next(it)}}}{w}" for w in ws))
             body = "\\N".join(out_segments)
+            if lead > 0:
+                # the silence before the first word: an empty \k syllable, so the fill starts
+                # with the speech and not at the cue's start (A59)
+                body = "{\\k%d}" % lead + body
         if EMOJI_SENTINEL in body:
-            body = body.replace(EMOJI_SENTINEL, emoji_placeholder(getattr(args, "_emoji_box_px", size)))
+            body = body.replace(EMOJI_SENTINEL, emoji_placeholder(getattr(args, "_emoji_box_px", size), back_alpha))
         lines.append(f"Dialogue: 0,{t(start)},{t(end)},Default,,0,0,0,,{fx}{body}")
-    with open(path, "w", encoding="utf-8-sig") as fh:
-        fh.write("\n".join(header + lines) + "\n")
+    write_sidecar(path, "\n".join(header + lines) + "\n", encoding="utf-8-sig")
 
 
 # ------------------------------------------------------- multi-language subtitle tracks (1.16)
@@ -787,7 +1093,6 @@ class AppendPath(argparse.Action):
 
 
 # BCP-47-ish: a 2-3 letter primary subtag, optionally followed by script/region/variant subtags.
-LANG_TOKEN_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 
 # The name a player lists a track under, when the caller gives no --track-title. Data, not a
 # translation: a code that is not in the table gets the code itself, never an invented name.
@@ -854,6 +1159,21 @@ def track_title_for(code: Optional[str], given: Optional[str]) -> Optional[str]:
     return LANG_TITLES.get(code.split("-")[0].lower(), code)
 
 
+# a timing line in the grammar ffmpeg's SRT demuxer and parse_srt() read alike: hours, minutes,
+# seconds and three-digit milliseconds on both sides (ffmpeg allows position fields after it), in
+# the digits 0-9: srt_file_blocks() refuses a timing line in other digits, which ffmpeg cannot read
+_SHARED_SRT_TIMING = re.compile(r"^\s*\d{2,}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{2,}:\d{2}:\d{2}[,.]\d{3}(\s.*)?$", re.ASCII)
+
+
+def srt_timings_shared_grammar(path: str) -> bool:
+    """True when every timing line of the SRT at `path` reads the same to ffmpeg's SRT demuxer as
+    to parse_srt(). ffmpeg refuses `00:01,000` (no hours) and reads `00:00:01,5` as 1.005 s, where
+    parse_srt() reads 1.5 s (#414); such a file is handed to ffmpeg as a rewritten copy."""
+    # the timing lines parse_srt() reads, grouped as it groups them (srt_blocks()): a later line
+    # that only holds "-->" is dialogue, not a timing this check should judge
+    return all(_SHARED_SRT_TIMING.match(times) for times, _body in srt_file_blocks(path)[1])
+
+
 def mux_subtitle_codec(output: str) -> str:
     ext = Path(output).suffix.lower()
     if ext in (".mp4", ".m4v", ".mov"):
@@ -868,8 +1188,8 @@ def mux_subtitle_codec(output: str) -> str:
 
 def ass_color(hex_rgb: str, alpha: int = 0) -> str:
     h = hex_rgb.lstrip("#")
-    if len(h) != 6:
-        die(f"colour must be RRGGBB hex, got '{hex_rgb}'")
+    if len(h) != 6 or any(c not in "0123456789abcdefABCDEF" for c in h):
+        die(f"colour must be six hex digits RRGGBB, got '{hex_rgb}'")
     r, g, b = h[0:2], h[2:4], h[4:6]
     return f"&H{alpha:02X}{b}{g}{r}".upper()
 
@@ -918,12 +1238,8 @@ def main() -> int:
                           "the first track, same as leaving it unset always did")
     src = ap.add_argument_group("subtitle source")
     src.add_argument("--srt", action=AppendPath, metavar="FILE[:LANG]",
-                     help="SRT file to burn, or (with --mode mux) to add as a soft subtitle track. Repeat it once "
-                          "per language to build a multi-track deliverable, each with an optional `:lang` suffix: "
-                          "`--srt en.srt:en --srt ja.srt:ja`. A single --srt with no suffix takes --language, as "
-                          "it always did. NOTE: .mp4/.mov hold several mov_text tracks but many players show only "
-                          "the first, and the format needs ISO-639-2 codes (`eng`, not `en`) -- this tool converts "
-                          "them; .mkv is the honest multi-track container and stores the code you give verbatim")
+                     help="SRT to burn or (with --mode mux) add as a subtitle track. Repeat FILE:LANG per language "
+                          "for muxing. A single untagged file uses --language. Prefer .mkv for multiple tracks.")
     src.add_argument("--ass", help="ASS file to burn (styles inside the file are used)")
     src.add_argument("--text", help="plain text cue file to convert into SRT (see format above)")
     src.add_argument("--transcribe", action="store_true", help="generate the SRT from the audio with a local speech-to-text engine if one is installed (parakeet-mlx / parakeet.cpp / whisper-cli / whisper / faster-whisper); never required")
@@ -947,21 +1263,21 @@ def main() -> int:
                      help="speech engine for --transcribe (default: $FFMPEG_SKILL_ASR_ENGINE, else auto = Parakeet "
                           "for English speech when installed, else whisper.cpp / faster-whisper / openai-whisper)")
     src.add_argument("--write-srt", help="where to save the generated SRT (default: <text>.srt)")
-    src.add_argument("--auto-seconds", type=float, default=3.0, help="duration for cues without timing (default 3)")
+    src.add_argument("--auto-seconds", type=float, default=3.0, help="duration for cues without timing, > 0 (default 3)")
     src.add_argument("--gap", type=float, default=0.0, help="gap after auto-timed cues in seconds")
-    src.add_argument("--fps", type=float, default=None,
-                      help="frame rate for interpreting hh:mm:ss:ff SMPTE timecode cues in --text (non-drop-frame); "
+    src.add_argument("--fps", type=fps_value, default=None,
+                      help="frame rate for SMPTE cues in --text (hh:mm:ss:ff or hh:mm:ss;ff at 29.97 or 59.94); "
                            "defaults to the input video's own fps when --input is given, required otherwise")
     sty = ap.add_argument_group("style (SRT only)")
     sty.add_argument("--brand", help="brand.json: font, colours, caption size/position/animation defaults")
     sty.add_argument("--font", default=None, help="font family, e.g. 'Noto Sans CJK JP' for Japanese (default DejaVu Sans or brand font)")
     sty.add_argument("--fonts-dir", help="directory with extra .ttf/.otf files")
-    sty.add_argument("--size", type=int, default=None, help="font size in ASS points (relative to a 288p script height, scales automatically)")
+    sty.add_argument("--font-size", "--size", dest="size", type=int, default=None, help="font size in ASS points, 1..2000 (relative to a 288p script height, scales automatically)")
     sty.add_argument("--color", default=None, help="text colour RRGGBB (default FFFFFF or brand text colour)")
     sty.add_argument("--outline-color", default=None, help="outline colour RRGGBB")
     sty.add_argument("--outline", type=float, default=None, help="outline width (default 2)")
     sty.add_argument("--shadow", type=float, default=0.0, help="shadow depth (default 0)")
-    sty.add_argument("--bold", action="store_true")
+    sty.add_argument("--bold", action="store_true", help="bold caption text")
     sty.add_argument("--position", choices=sorted(ALIGN), default=None, help="on-screen placement (default bottom)")
     sty.add_argument("--margin", type=int, default=None, help="vertical margin from the edge in ASS units (default 30, or the --platform safe zone)")
     sty.add_argument("--platform", choices=PLATFORM_CHOICES, default=None,
@@ -979,7 +1295,7 @@ def main() -> int:
                           "Twemoji's assets/72x72 or Noto Emoji's png/128. Nothing is ever downloaded; "
                           "also read from brand.json styles.caption.emoji_assets and FFMPEG_SKILL_EMOJI_ASSETS")
     emo.add_argument("--emoji-scale", type=float, default=1.0,
-                     help="emoji box as a multiple of the line's font size (default 1.0)")
+                     help="emoji box as a multiple of the line's font size, > 0 (default 1.0)")
     emo.add_argument("--emoji-max", type=int, default=60,
                      help="most emoji overlays one run may build (default 60)")
     sty.add_argument("--max-lines", type=int, default=2, help="most lines one cue may occupy; a longer cue is split into consecutive cues (default 2)")
@@ -992,14 +1308,10 @@ def main() -> int:
     sty.add_argument("--fit-size-scope", choices=["file", "cue"], default="file",
                      help="one fitted size for the whole file (default) or one per cue (a size that changes "
                           "cue to cue reads as a mistake, so it is opt-in)")
-    sty.add_argument("--min-duration", type=float, default=1.0, help="shortest time a cue stays on screen in seconds, never past the next cue (default 1.0)")
+    sty.add_argument("--min-duration", type=float, default=1.0, help="shortest time a cue stays on screen in seconds, never past the next cue or the end of the picture (default 1.0)")
     sty.add_argument("--wrap", choices=list(WRAP_MODES), default="phrase",
-                     help="how a cue too wide for the safe area is broken into lines: 'phrase' (default, 1.16) never "
-                          "breaks inside a word or on the wrong side of a hyphen, never leaves a lone digit, kana or "
-                          "punctuation on a line, prefers Japanese sentence ends and particles over a mid-word break, "
-                          "and never ends a line on an article or preposition; 'measured' is 1.15's width-only wrap, "
-                          "kept so an older split can be reproduced. Neither ever changes the number of lines, "
-                          "rewrites the text or shortens a cue")
+                     help="line breaking for wide cues: phrase-aware (phrase, default) or width-only (measured). "
+                          "Both preserve text, timing and line count.")
     anim = ap.add_argument_group("animation (generates ASS; needs --text or --srt input)")
     anim.add_argument("--animate", choices=["none", "fade", "pop", "slide"], default=None, help="per-cue entrance animation (default none, or brand caption.animate)")
     anim.add_argument("--karaoke", action="store_true", help="word-by-word highlight (fills from --color to --highlight-color across each cue)")
@@ -1018,7 +1330,7 @@ def main() -> int:
     anim.add_argument("--write-ass", help="where to save the generated ASS (default: next to the output)")
     enc = ap.add_argument_group("encoding")
     enc.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
-    enc.add_argument("--preset", default="medium", choices=X264_PRESETS)
+    enc.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
     add_common(ap)
     args = ap.parse_args(_glue_negative_offset(sys.argv[1:]))
     apply_common(args)
@@ -1054,18 +1366,38 @@ def main() -> int:
              f"clear of the app's own UI)")
     if args.margin is None:
         args.margin = 30
-    # a brand's caption.animate is a burn-in default; over --mode mux (soft subtitles) it used
-    # to be applied anyway and then refused as "animation is burn only" -- ignore it there
-    args.animate = args.animate or (bcap.get("animate", "none") if args.brand and args.mode != "mux" else "none")
+    if args.ass and (args.animate not in (None, "none") or args.karaoke):
+        # A74: both are drawn by the ASS this tool writes from cues; a caller's own --ass is burned
+        # as it stands, so the flag was accepted and nothing moved (a brand's caption.animate or
+        # caption.karaoke is a default for generated captions and is not a request here)
+        asked = "--animate " + args.animate if args.animate not in (None, "none") else "--karaoke"
+        die(f"{asked} is drawn by the ASS this tool generates from --srt, --text or --transcribe; --ass burns "
+            "the file as it is, with the animation and karaoke its own tags give it",
+            hint=f"drop {asked.split()[0]}, or pass the cues as --srt/--text and let this tool write the ASS")
+    # Brand motion defaults only apply where the tool draws captions. Keep explicit flags
+    # intact so mux mode can still reject an effect the caller has requested.
+    motion_defaults = bcap if args.brand and args.mode != "mux" else {}
+    args.animate = args.animate or motion_defaults.get("animate", "none")
+    args.karaoke = args.karaoke or bool(motion_defaults.get("karaoke"))
+    mux, word = args.mode == "mux", args.karaoke and args.karaoke_style == "word"
+    refuse_unread(ap, args, [("default_track", mux, "with --mode mux"), ("track_title", mux, "with --mode mux"),
+                             ("engine", args.transcribe, "with --transcribe"), ("model", args.transcribe, "with --transcribe"),
+                             ("karaoke_style", args.karaoke, "with --karaoke"), ("karaoke_timing", args.karaoke, "with --karaoke"),
+                             ("highlight_color", args.karaoke, "with --karaoke"),
+                             ("karaoke_scale", word, "with --karaoke --karaoke-style word"),
+                             ("upcoming_color", word, "with --karaoke --karaoke-style word")])
     args.highlight_color = color_hex(args.highlight_color or bc.get("primary", "FFD200"))
     args.upcoming_color = color_hex(args.upcoming_color or bc.get("upcoming", "B4B4B4"))
     if args.karaoke_scale <= 0:
         die("--karaoke-scale must be positive")
     if args.brand and bcap.get("bold") and not args.bold:
         args.bold = True
-    if args.brand and bcap.get("karaoke") and not args.karaoke:
-        args.karaoke = True
     if args.brand and brand.get("font_file") and not args.fonts_dir:
+        # the brand's face is found in its directory by libass, so a file there that is no font
+        # left libass to another face without a word (#510); a soft track (--mode mux) draws nothing,
+        # and nor does a run with no input video, which only writes the SRT (review of #532)
+        if args.mode != "mux" and args.input:
+            require_font_file(brand["font_file"], "the --brand file's font_file")
         args.fonts_dir = str(Path(brand["font_file"]).parent)
     if not (args.srt or args.ass or args.text or args.transcribe):
         die("give one of --srt, --ass, --text or --transcribe")
@@ -1075,6 +1407,13 @@ def main() -> int:
                 "ASS carries burn-only styling with no soft-subtitle equivalent; use --mode burn for an ASS file")
         if args.animate != "none" or args.karaoke:
             die("--animate/--karaoke render pixels into the picture and require --mode burn")
+        if args.max_lines != 2 or args.wrap != "phrase":
+            # A55: a soft track is wrapped by the player at the size it draws; this run does not wrap
+            # or split it, so a layout flag would be accepted and do nothing
+            asked = f"--max-lines {args.max_lines}" if args.max_lines != 2 else f"--wrap {args.wrap}"
+            die(f"{asked} lays out burned captions; --mode mux adds the cues as they are and the player wraps "
+                "a soft subtitle at the size it draws it", kind="input",
+                hint=f"drop {asked.split()[0]}, or use --mode burn")
 
     args.offset = signed_time_arg(str(args.offset), "--offset")
     if args.max_lines < 1:
@@ -1086,6 +1425,10 @@ def main() -> int:
             "above the size it is a floor for", kind="input")
     if args.min_duration < 0:
         die("--min-duration cannot be negative")
+    if args.gap < 0:
+        # A72: each auto-timed cue started before the one above it ended, and the first start
+        # below 0 was clamped: the cues overlapped on screen
+        die(f"--gap must be 0 or more seconds, got {args.gap:g}")
 
     meta = None
     if args.input:
@@ -1097,15 +1440,24 @@ def main() -> int:
             die(f"--audio-stream {args.audio_stream}: input has {len(audio_streams)} audio stream(s), 0..{len(audio_streams) - 1}")
         if args.audio_stream and not audio_streams:
             die("--audio-stream needs an input with audio streams")
+        if args.transcribe and not audio_streams:
+            # refused before any engine runs, as silence.py refuses it, not an unclassified
+            # "Stream map '0:a:0' matches no streams" from the WAV extraction (#414)
+            die(f"--transcribe needs speech to transcribe, and {args.input} has no audio stream",
+                kind="input", hint="pick the file that carries the sound, or write the cues with --text")
+        if args.mode != "mux":
+            # before any transcription or sidecar: a build without libass fails these at parse time
+            # with a message that names no filter (#393), so ask the build first, dry run included
+            require_filter("ass" if (args.ass or args.animate != "none" or args.karaoke) else "subtitles", "burning captions")
     fps_for_tc = args.fps
     if fps_for_tc is None and meta is not None:
         fps_for_tc = meta.get("video", {}).get("fps")
 
     play_w = play_h = None
     if meta and meta.get("video"):
-        play_w, play_h = meta["video"]["width"], meta["video"]["height"]
-        if meta["video"].get("rotation") in (90, -90, 270, -270):
-            play_w, play_h = play_h, play_w
+        # the displayed frame: rotation applied, non-square pixels squared (#411) -- the burn
+        # below draws on the square-pixel picture, so a cue is not stretched by the player's SAR
+        play_w, play_h = display_size(meta["video"])
     # A --plan or --dry-run written before the input exists has no geometry to fit against, and a
     # plan that describes a different FontSize from the run that executes it is not a plan. When
     # --platform names a destination, that destination's frame IS the geometry the real run will
@@ -1123,7 +1475,9 @@ def main() -> int:
     args._fit_floor = args.min_size if args.min_size is not None else ass_units(MIN_CAPTION_FRACTION)
     fit_unmeasurable = not (play_w and play_h)
     fit_stats: dict = {"fit_size": args.fit_size, "size_requested": args.size,
-                       "size_used": None if fit_unmeasurable else args.size,
+                       # A76: null until a fit (or a stated size) decides it; a --transcribe
+                       # dry run has no cues, so nothing is fitted and nothing is claimed
+                       "size_used": args.size if (args.fit_size == "off" or (args.fit_size == "auto" and args._size_explicit)) else None,
                        "size_floor": args._fit_floor,
                        "size_pct_height": round(args.size * 100.0 / ASS_SCRIPT_HEIGHT, 2),
                        "shrunk": 0, "fit_scope": args.fit_size_scope, "fit_exhausted": False}
@@ -1135,7 +1489,7 @@ def main() -> int:
         return dict(size=fit_stats["size_requested"], min_size=args._fit_floor,
                     max_lines=args.max_lines, play_w=play_w, play_h=play_h,
                     mode=args.wrap, lang=args.language, scope=args.fit_size_scope,
-                    safe_fraction=safe_width_fraction(args, play_w))
+                    safe_fraction=line_fraction(args, play_w))
 
     def fit_the_size(cue_list):
         """Shrink --size until every cue fits --max-lines, BEFORE the cue is split.
@@ -1156,7 +1510,7 @@ def main() -> int:
             # viewer sees and would silently change the SRT this run writes, so the mux path is
             # left exactly as 1.16 wrote it.
             return
-        fit = fit_size(cue_list, **fit_params())
+        fit = fit_size([(s, e, strip_srt_markup(t)) for s, e, t in cue_list], **fit_params())
         fit_stats["size_used"] = fit["size"]
         fit_stats["size_source"] = "platform-frame" if planned_frame else "input"
         fit_stats["shrunk"] = fit["shrunk"]
@@ -1177,7 +1531,7 @@ def main() -> int:
             # budget and then drawing some cues large put lines off the side of the frame.
             args._fit_cue_em = [line_em_for_size(fit["per_cue"].get(i, fit["size"]),
                                                  play_w, play_h,
-                                                 safe_fraction=safe_width_fraction(args, play_w))
+                                                 safe_fraction=line_fraction(args, play_w))
                                 for i in range(len(cue_list))]
             args._fit_cue_size = [fit["per_cue"].get(i, fit["size"]) for i in range(len(cue_list))]
 
@@ -1186,16 +1540,22 @@ def main() -> int:
         --offset -- the one place every cue source goes through, so an SRT, a cue file and a
         transcript all come out equally readable."""
         fit_the_size(cue_list)
-        out, stats = layout_cues(cue_list, max_em=max_line_em(args, play_w, play_h),
+        # A55 (#457): a soft subtitle is laid out by the player, at a size this run does not
+        # know; wrapping it at the burn-in size split a cue on a portrait video into three
+        out, stats = layout_cues(cue_list, max_em=None if args.mode == "mux" else max_line_em(args, play_w, play_h),
                                  max_lines=args.max_lines, min_duration=args.min_duration,
                                  offset=args.offset, wrap=args.wrap, lang=args.language,
                                  per_cue_em=getattr(args, "_fit_cue_em", None),
-                                 per_cue_size=getattr(args, "_fit_cue_size", None))
+                                 per_cue_size=getattr(args, "_fit_cue_size", None),
+                                 picture_end=(own_end(meta["video"]) or math.inf) - file_origin(meta) if meta else None)
         # which size each OUTPUT cue belongs to, after splits have renumbered them
         args._fit_sizes_out = stats.pop("cue_sizes", None)
         report_layout(stats)
+        for line in stats["held"]:  # the delivery is never made longer than its picture (#776)
+            note(line)
         caption_stats.clear()
         caption_stats.update(stats)
+        caption_stats.pop("held")
         caption_stats.update(fit_stats)
         return out, any(v for k, v in stats.items() if k != "wrap")
 
@@ -1206,15 +1566,21 @@ def main() -> int:
     for token in (args.srt or []):
         path_part, lang_part = split_srt_lang(token)
         srt_tracks.append((path_part, lang_part))
-    if len(srt_tracks) == 1 and srt_tracks[0][1] is None and args.language:
+    # --language tags the track only where there is a track to tag (A71, #457): a burn reads it as
+    # the script and wrap hint, and refusing it as an --srt suffix named a flag nobody had given
+    tagged_by_language = False
+    if args.mode == "mux" and len(srt_tracks) == 1 and srt_tracks[0][1] is None and args.language:
         srt_tracks[0] = (srt_tracks[0][0], args.language)
+        tagged_by_language = True
+    refuse_bad_lang(args.language, "--language", tag=args.mode == "mux" and not srt_tracks)  # a tag in a mux, else a hint
     if srt_tracks and args.mode != "mux" and len(srt_tracks) > 1:
         die("burning renders pixels; only one language can be in the picture -- burn one and mux "
             "the rest (caption.py OUT --mode mux --srt en.srt:en --srt ja.srt:ja)", kind="input")
     seen_langs = [lang for _p, lang in srt_tracks if lang]
     for lang in seen_langs:
         if not LANG_TOKEN_RE.match(lang):
-            die(f"--srt: '{lang}' is not a language code (two or three letters, optionally with a "
+            die(f"{'--language' if tagged_by_language else '--srt'}: '{lang}' is not a language code (two or "
+                "three letters, optionally with a "
                 "region, e.g. en, ja, pt-BR)", kind="input")
     if len(set(seen_langs)) != len(seen_langs):
         dup = sorted({l for l in seen_langs if seen_langs.count(l) > 1})
@@ -1232,6 +1598,14 @@ def main() -> int:
     if missing_srt and not STATE.dry_run:
         die(f"{len(missing_srt)} SRT file(s) not found: " + ", ".join(m["path"] for m in missing_srt),
             kind="input", problems=missing_srt)
+    if args.offset and args.mode == "mux":
+        # --offset shifts every --srt track (A61); one it would leave with no cue is refused here,
+        # before the first file of this run is written (the first track's empty copy used to reach
+        # ffmpeg, which failed on it as kind ffmpeg and left the copy behind)
+        for p, _l in srt_tracks:
+            if os.path.exists(p) and not any(e + args.offset > 0 for _s, e, _t in parse_srt(p)):
+                die(f"--offset {args.offset:+g} moves every cue of {p} before 0: the track would be empty",
+                    kind="input")
     srt_path = args.srt
     if args.transcribe and not args.input:
         die("--transcribe needs the input video")
@@ -1241,28 +1615,58 @@ def main() -> int:
     # next to the output was replaced on a re-run, even one ffmpeg's check then refused.
     # Side files whose existence depends on the cues (an _adjusted.srt, an emoji-forced ASS) are
     # checked again where they are written, still before that write.
-    claimed: set = set()
+    claimed: Dict[str, str] = {}  # real path -> which artifact of this run holds it
 
-    def claim(paths) -> None:
-        todo = [p for p in paths if p and os.path.realpath(p) not in claimed]
+    def claim(items) -> None:
+        """Reserve (path, artifact) pairs: the same artifact claiming its path again is a no-op,
+        another artifact of this run claiming it is refused (#413 review: --write-srt and
+        --write-ass naming one file, the SRT then replaced by the ASS)."""
+        todo = []
+        for path, owner in items:
+            if not path:
+                continue
+            real = os.path.realpath(path)
+            held = claimed.get(real)
+            if held is None and os.path.exists(real):
+                # a second name for the same file (a hard link) is the same path (#413 review)
+                held = next((o for r, o in claimed.items()
+                             if os.path.exists(r) and os.path.samefile(r, real)), None)
+            if held is None:
+                claimed[real] = owner
+                todo.append(path)
+            elif held != owner:
+                refuse("input", "output_path_taken",
+                       f"{path!r} is named for both the {held} and the {owner} this run writes; give each its own path",
+                       output=path, other=held)
         refuse_existing_outputs(todo)
-        claimed.update(os.path.realpath(p) for p in todo)
+        # and the rest of the side-file guards (#408): never an input, the video, a missing
+        # directory or an option-shaped name, even under --overwrite
+        # a brand file's font_file and logo are read too (review of #534's sweep: --write-srt or
+        # --write-ass naming the brand's font replaced it)
+        side_inputs = [q for q in (args.input, getattr(args, "text", None), getattr(args, "ass", None),
+                                   getattr(args, "brand", None), brand.get("font_file"), brand.get("logo"),
+                                   *(t[0] for t in srt_tracks)) if isinstance(q, str) and q]
+        for path in todo:
+            guard_sidecar(path, *side_inputs)
 
     planned_out = args.output or (default_output(args.input, "captioned") if args.input else None)
-    up_front: List[str] = []
+    up_front: List[Tuple[str, str]] = []
     if args.transcribe:
-        up_front.append(args.write_srt or os.path.splitext(planned_out)[0] + ".srt")
+        up_front.append((args.write_srt or os.path.splitext(planned_out)[0] + ".srt", "SRT"))
     elif args.text:
-        up_front.append(args.write_srt or (os.path.splitext(planned_out)[0] + ".srt" if args.input
-                                           else os.path.splitext(args.text)[0] + ".srt"))
+        up_front.append((args.write_srt or (os.path.splitext(planned_out)[0] + ".srt" if args.input
+                                            else os.path.splitext(args.text)[0] + ".srt"), "SRT"))
     if args.input:
         if (args.animate != "none" or args.karaoke) and not args.ass:
-            up_front.append(args.write_ass or os.path.splitext(planned_out)[0] + ".ass")
+            up_front.append((args.write_ass or os.path.splitext(planned_out)[0] + ".ass", "ASS"))
         if args.ass and args.offset and os.path.exists(args.ass):
-            up_front.append(os.path.splitext(planned_out)[0] + "_offset.ass")
-        # -o naming the input itself keeps its own, more specific refusal (_check_no_overwrite_input)
-        if os.path.realpath(planned_out) != os.path.realpath(args.input):
-            up_front.append(planned_out)
+            up_front.append((os.path.splitext(planned_out)[0] + "_offset.ass", "offset ASS"))
+        # -o naming the input (the same name, a hard link, another case on a case-insensitive
+        # volume) is refused here, before any sidecar or transcript is written: run()'s own guard
+        # came after the .srt was already beside it (review of #530)
+        if same_file(planned_out, args.input):
+            refuse_output_is_input(planned_out, args.input, why="the captioned video would replace the source")
+        up_front.append((planned_out, "video"))
     claim(up_front)
     if args.transcribe:
         # the sidecar goes next to the output like the --text one, not into the source folder
@@ -1277,16 +1681,24 @@ def main() -> int:
                                              engine=args.engine)
             cues = asr_run.cues
             args._asr = dict(asr_run.facts)
-            args._asr_notes = list(asr_run.notes)
-            args._word_timings = whisper_word_timings(srt_path) or sorted((w["start"], w["end"], w["word"]) for w in asr_run.words)
+            args._word_timings = shift_words(whisper_word_timings(srt_path) or sorted(
+                (w["start"], w["end"], w["word"]) for w in asr_run.words), args.offset)
             cues, changed = lay_out(cues)
             if changed:
                 write_srt(cues, srt_path)
             info(f"wrote {srt_path} ({len(cues)} cues)")
         args.text = None
     if args.text:
-        cues = parse_text_cues(args.text, args.auto_seconds, args.gap, fps_for_tc)
+        video_clock = (meta or {}).get("video") or {}
+        cues = parse_text_cues(args.text, args.auto_seconds, args.gap, fps_for_tc,
+                               source_fps=video_clock.get("fps"),
+                               source_vfr=bool(video_clock.get("variable_frame_rate_suspected")))
         cues, _ = lay_out(cues)
+        if not cues:
+            # --offset dropped every cue (one that ends at or before 0 goes): an empty SRT was
+            # written, and with a frame rate known the report below indexed the empty list
+            die(f"--offset {args.offset:+g} moves every cue of {args.text} before 0: no cue would be left",
+                kind="input")
         if args.write_srt:
             srt_path = args.write_srt
         elif args.input:
@@ -1315,15 +1727,20 @@ def main() -> int:
     # WRITING waits for a real run (the rule every side file in this tool follows), which is why
     # the cues are kept in hand below for the font sample and the ASS generator.
     planned_cues: Optional[List[Tuple[float, float, str]]] = None
-    # an English-only transcript made on an assumption says so first (asr.assumed_english_note)
-    side_notes: List[str] = list(getattr(args, "_asr_notes", None) or [])
+    side_notes: List[str] = []
     ass_counts: dict = {}  # --ass: ass_shifted / ass_unshifted (with --offset) and ass_malformed, into `caption`
     ass_sample_path = args.ass
+    normalised_only = False  # srt_path is a copy of the caller's SRT that only rewrites its timings
     if args.srt and not (args.text or args.transcribe) and os.path.exists(srt_path or ""):
         adjusted, changed = lay_out(parse_srt(srt_path))
-        if changed:
+        # ffmpeg's own SRT reader takes a narrower grammar than parse_srt(): a time without hours
+        # is refused and ",5" is read as 5 ms where this tool reads 500. A file outside the grammar
+        # both share goes to ffmpeg as the copy this tool writes, so it gets the cues counted
+        # here (#414)
+        normalised_only = not changed and not srt_timings_shared_grammar(srt_path)
+        if changed or normalised_only:
             new_srt = os.path.splitext(output)[0] + "_adjusted.srt"
-            claim([new_srt])
+            claim([(new_srt, "adjusted SRT")])
             if STATE.dry_run:
                 info(f"[dry-run] would write {new_srt} ({len(adjusted)} cues, adjusted from {os.path.basename(srt_path)})")
             else:
@@ -1331,13 +1748,15 @@ def main() -> int:
                 info(f"wrote {new_srt} ({len(adjusted)} cues, adjusted from {os.path.basename(srt_path)})")
             srt_path = new_srt
             planned_cues = adjusted
-            side_notes.append(f"the burned subtitles are {new_srt}, the adjusted copy of "
-                              f"{os.path.basename(args.srt)} this run writes (--offset/--max-lines/--min-duration)"
+            why = ("--offset/--max-lines/--min-duration" if changed else
+                   "its timings rewritten as hh:mm:ss,mmm, which ffmpeg reads as this tool does")
+            side_notes.append(f"the {'muxed' if args.mode == 'mux' else 'burned'} subtitles are {new_srt}, the adjusted copy of "
+                              f"{os.path.basename(args.srt)} this run writes ({why})"
                               + ("; re-run this command without --dry-run to produce it" if STATE.dry_run else ""))
     if args.ass and args.offset and os.path.exists(args.ass):
         shifted = os.path.splitext(output)[0] + "_offset.ass"
         if STATE.dry_run:
-            _text, n, unshifted = shift_ass_text(read_text_or_die(args.ass, "--ass").lstrip("\ufeff"), args.offset)
+            _text, n, unshifted = shift_ass_text(read_text_or_die(args.ass, "--ass"), args.offset)
             info(f"[dry-run] would write {shifted} ({n} cues shifted by {args.offset:+g} s)")
         else:
             n, unshifted = shift_ass_file(args.ass, shifted, args.offset)
@@ -1361,19 +1780,80 @@ def main() -> int:
     if args.mode == "mux":
         if not srt_path or (not os.path.exists(srt_path) and not planned_only
                             and not (STATE.dry_run and (args.text or args.transcribe))):
-            die(f"SRT file not found: {srt_path}")
+            die(f"SRT file {absent_word(srt_path)}: {srt_path}")
         codec = mux_subtitle_codec(output)
+        out_ext = Path(output).suffix.lower().lstrip(".")
+        # The picture and the sound are copied: a WebM holds only VP8/VP9/AV1 and Opus/Vorbis, so
+        # anything else is refused here, not left to fail unclassified in the muxer (#414)
+        if out_ext == "webm":
+            vcodec = (meta.get("video") or {}).get("codec")
+            # the stream -map 0:a:N copies (--audio-stream), not always the first one
+            audio_streams = meta.get("audio_streams") or []
+            acodec = audio_streams[args.audio_stream].get("codec") if args.audio_stream < len(audio_streams) else None
+            bad = [c for c in (vcodec,) if c and c not in ("vp8", "vp9", "av1")] + \
+                  [c for c in (acodec,) if c and c not in ("opus", "vorbis")]
+            if bad:
+                die(f"--mode mux copies the picture and the sound, and a .webm holds only VP8/VP9/AV1 video and "
+                    f"Opus/Vorbis audio; {args.input} carries {' and '.join(bad)}", kind="input",
+                    hint="write .mkv (any codec) or .mp4 instead, or re-encode first with export.py")
         # Keep any subtitle track(s) the input already has (e.g. chaining --mode mux once per
-        # language to build a multi-language set) -- copied byte-identical, distinct from the
-        # newly-added SRTs' own codec below.
+        # language to build a multi-language set): copied where the output container holds them as
+        # they are, else converted to its own text format as export.py converts them (#380, #414);
+        # a track the container cannot hold at all (a bitmap one in MPEG-4 or WebM) is refused.
         existing_subs = meta.get("subtitle_streams") or 0
+        existing_details = list(meta.get("subtitle_stream_details") or [])
+        existing_codecs = [(existing_details[i] if i < len(existing_details) else {}).get("codec") or ""
+                           for i in range(existing_subs)]
+        unheld = sorted({c or "unknown" for c in existing_codecs if not subtitle_container_holds(c, out_ext)})
+        if unheld:
+            die(f"{args.input} already carries a subtitle track ({', '.join(unheld)}) that a .{out_ext} file cannot "
+                "hold, and --mode mux keeps every existing track", kind="input",
+                hint="write .mkv, which holds any subtitle codec")
+        existing_out = [subtitle_codec_for(c, out_ext) for c in existing_codecs]
         # the first entry's path is srt_path, which --offset/--max-lines may have repointed at an
         # adjusted copy; the rest are taken as written
         added = [(srt_path, srt_tracks[0][1] if srt_tracks else args.language)] + \
                 [(p, lang) for p, lang in srt_tracks[1:]]
         for path, _lang in added[1:]:
             if not os.path.exists(path) and not STATE.dry_run:
-                die(f"SRT file not found: {path}")
+                die(f"SRT file {absent_word(path)}: {path}")
+        for n in range(1, len(added)):
+            path, lang = added[n]
+            pending = not os.path.exists(path)  # a dry run's pending track: an earlier step writes it
+            if pending and not args.offset:
+                continue
+            if args.offset:
+                # A61: --offset moved the first --srt only, so the other languages stayed where
+                # they were against the sound. Every added track is shifted by the same rule
+                # (a cue that ends at or before 0 is dropped, a start below 0 is clamped). A
+                # pending track's copy is planned under the same name, so the planned command
+                # reads the file the real run reads; only its cues wait for the file
+                copy = f"{os.path.splitext(output)[0]}_track{n}.srt"
+                claim([(copy, f"shifted SRT {n}")])
+                if not pending and not STATE.dry_run:
+                    moved = [(max(0.0, s + args.offset), e + args.offset, t) for s, e, t in parse_srt(path)
+                             if e + args.offset > 0]  # never empty: refused before the first write, above
+                    write_srt(moved, copy)
+                    info(f"wrote {copy} ({len(moved)} cues of {os.path.basename(path)} shifted by {args.offset:+g} s)")
+                side_notes.append(f"subtitle track {n} is {copy}, a copy of {os.path.basename(path)} shifted by "
+                                  f"--offset {args.offset:+g} s like the first track"
+                                  + ("; re-run this command without --dry-run to produce it" if STATE.dry_run else ""))
+                added[n] = (copy, lang)
+            elif not srt_timings_shared_grammar(path):
+                # the same rule as the first track (#414): ffmpeg is given what parse_srt() reads
+                copy = f"{os.path.splitext(output)[0]}_track{n}.srt"
+                claim([(copy, f"normalised SRT {n}")])
+                if not STATE.dry_run:
+                    write_srt(parse_srt(path), copy)
+                    info(f"wrote {copy} (timings of {os.path.basename(path)} rewritten as hh:mm:ss,mmm)")
+                side_notes.append(f"subtitle track {n} is {copy}, a copy of {os.path.basename(path)} with its timings "
+                                  "rewritten as hh:mm:ss,mmm, which ffmpeg reads as this tool does")
+                added[n] = (copy, lang)
+        if len(added) > 1 and caption_stats.get("extended"):
+            # --min-duration lengthens the first --srt's cues; the others keep their own durations,
+            # and the result says so (no track is wrapped or split in a mux, A55)
+            side_notes.append(f"--min-duration lengthened cues of the first --srt only: the other {len(added) - 1} "
+                              "added track(s) keep the cue lengths of their own files")
         titles = list(args.track_title or [])
         mp4_family = Path(output).suffix.lower() in (".mp4", ".m4v", ".mov")
         dropped_titles: List[str] = []
@@ -1385,21 +1865,33 @@ def main() -> int:
         if meta.get("audio"):
             maps += ["-map", f"0:a:{args.audio_stream}"]
         if existing_subs:
-            maps += ["-map", "0:s?"]
+            maps += ["-map", "0:s?"] + carried_stream_maps(args.input, output, chapters=False)  # their fonts (A256)
         for n in range(len(added)):
             maps += ["-map", f"{n + 1}:0"]
         cmd += maps + ["-c:v", "copy"] + (["-c:a", "copy"] if meta.get("audio") else [])
         if mp4_family:
             cmd += ["-movflags", "+faststart"]
         for i in range(existing_subs):
-            cmd += [f"-c:s:{i}", "copy"]
+            cmd += [f"-c:s:{i}", existing_out[i]]
         tracks: List[Dict[str, Any]] = []
+        converted: List[str] = []
+        # A60: a kept track is reported with the disposition the input gives it (the muxer copies
+        # it), not False whatever the file says; when --default-track makes a new track the
+        # default, the kept ones are cleared so the file does not carry two defaults
+        new_default = bool(args.default_track and any(
+            lang and lang.lower() == args.default_track.lower() for _p, lang in added))
         for i in range(existing_subs):
-            kept = (meta.get("subtitle_stream_details") or [])
-            detail = kept[i] if i < len(kept) else {}
+            detail = existing_details[i] if i < len(existing_details) else {}
+            written = detail.get("codec") if existing_out[i] == "copy" else existing_out[i]
+            if existing_out[i] != "copy":
+                converted.append(f"{detail.get('codec')} -> {existing_out[i]}")
+            kept_default = bool(detail.get("default")) and not new_default
+            if new_default and detail.get("default"):
+                # "-default" takes that one flag off; "0" would clear forced and the rest with it
+                cmd += [f"-disposition:s:{i}", "-default"]
             tracks.append({"index": i, "file": None, "language": detail.get("language"),
-                           "title": detail.get("title"), "codec": detail.get("codec"),
-                           "default": False, "cues": None, "kept_from_input": True})
+                           "title": detail.get("title"), "codec": written,
+                           "default": kept_default, "cues": None, "kept_from_input": True})
         for n, (path, lang) in enumerate(added):
             idx = existing_subs + n
             cmd += [f"-c:s:{idx}", codec]
@@ -1431,7 +1923,9 @@ def main() -> int:
             tracks.append({"index": idx, "file": path, "language": stored, "title": title,
                            "codec": codec, "default": is_default, "cues": cues_n,
                            "kept_from_input": False})
-        if args.default_track and not any(t["default"] for t in tracks):
+        # asked of the tracks this run adds: a default the input already carried does not make
+        # --default-track fr true when no --srt was tagged fr
+        if args.default_track and not new_default:
             die(f"--default-track {args.default_track}: no --srt was tagged with that language",
                 kind="input")
         # MPEG-4 has no way to say "no default subtitle track": the muxer sets the track-header
@@ -1449,6 +1943,9 @@ def main() -> int:
             notes.append(f"{total} subtitle tracks in an MPEG-4 container: the tracks are all there, "
                          "but many players only ever show the first -- write to .mkv for a "
                          "deliverable a viewer can actually switch")
+        if converted:
+            notes.append(f"the input's own subtitle track(s) were converted to the .{out_ext} container's text format "
+                         f"({', '.join(converted)}): their text and timing are kept, styling a format cannot carry is not")
         if dropped_titles:
             notes.append("an MPEG-4 container has no per-track title this tool can write back "
                          f"({', '.join(dropped_titles)} would be dropped), so the tracks are "
@@ -1460,6 +1957,14 @@ def main() -> int:
                          "as given and may not survive")
         run(cmd)
         result = probe(output, role="output")
+        # the language and title each track carries in the written file: a converted track keeps
+        # only what the container can store (MPEG-4 drops a two-letter code and every title)
+        written = result.get("subtitle_stream_details") or []
+        if len(written) == len(tracks):
+            for track, detail in zip(tracks, written):
+                track["language"] = detail.get("language")
+                if track["kept_from_input"]:
+                    track["title"] = detail.get("title")
         info(f"wrote {output} ({fmt_secs(result.get('duration'))}, mux, {len(added)} "
              f"subtitle track(s) added, codec {codec})")
         emit(output, tracks=tracks, subtitle_tracks=total, **({"notes": notes} if notes else {}),
@@ -1478,20 +1983,32 @@ def main() -> int:
         sample = "\n".join(t for _, _, t in parse_srt(srt_path)) if os.path.exists(srt_path or "") else ""
     _script, font_file, font_family = script_font_for_text(
         sample, lang=args.language, font=args.font, font_explicit=font_explicit,
-        fonts_dir=args.fonts_dir)
+        fonts_dir=args.fonts_dir, font_bold=args.bold)
     # the font libass draws with, reported as `font_used`: a --fonts-dir (or a brand's font
     # file) is searched first for the family, by libass itself; otherwise fontconfig resolves it
     if args.ass:
         # the caller's own ASS names its fonts in its styles; this run does not choose them
         font_used = {"asked": None, "file": None, "family": None, "how": "ass_styles",
-                     "fonts_dir": args.fonts_dir or (os.path.dirname(font_file) if font_file else None), "substituted": False}
+                     "fonts_dir": args.fonts_dir or (os.path.dirname(font_file) if font_file else None), "substituted": None}
     elif font_file or not args.fonts_dir:
         # the family libass is given is the sanitised one (ass_font_name): that is what it resolves
         font_used = record_font_choice(font_choice(ass_font_name(args.font), script_file=font_file, script_family=font_family,
-                                                   renderer="libass"))
+                                                   renderer="libass", bold=bool(args.bold)))
     else:
-        font_used = {"asked": ass_font_name(args.font), "file": None, "family": ass_font_name(args.font), "how": "fonts_dir",
-                     "fonts_dir": args.fonts_dir, "substituted": False}
+        # A literal directory miss does not rule out a fontconfig alias to a loaded face.
+        asked = ass_font_name(args.font)
+        face, found = fonts_dir_face(args.fonts_dir, asked, bold=bool(args.bold))
+        if found is False:
+            note(f"font: no outline face in {args.fonts_dir} is named '{asked}'; libass may pick a directory face through a fontconfig alias, so the face is not established")
+        elif found is None:
+            note(f"font: whether {args.fonts_dir} holds a face named '{asked}' could not be read (fc-scan unavailable or incomplete metadata); "
+                 "font_used reports it as asked")
+        elif face is None:
+            note(f"font: {args.fonts_dir} holds '{asked}' only in other styles than the one asked "
+                 f"({'bold' if args.bold else 'regular'}, upright); libass picks among those and the installed "
+                 "faces of the family, so font_used names no file (not measured)")
+        font_used = {"asked": asked, "file": face, "family": asked, "how": "fonts_dir",
+                     "fonts_dir": args.fonts_dir, "substituted": False if face else None}  # no file, no measurement (#663)
     if font_file:
         args.font = font_family or args.font
         if not args.fonts_dir:
@@ -1516,6 +2033,20 @@ def main() -> int:
                                                 brand if args.brand else None)
     # the PNG route and --emoji none both change the drawn text, so they need the generated ASS
     force_ass = bool(emoji_plan and (emoji_plan.get("overlays") or emoji_plan.get("mode") == "none"))
+    braces = not args.ass and any(SRT_HIDDEN_BRACES_RE.search(t) for _s, _e, t in src_cues)
+    if (not args.ass and not force_ass and args.animate == "none" and not args.karaoke
+            and (braces or _script in SHAPING_SCRIPTS)):
+        # A68 (#457): ffmpeg's SRT reader hands `{curly}` to libass as an override block, which
+        # draws nothing of it, while the generated ASS draws the braces and their text; the cues
+        # go the generated-ASS way, so the burned words are the words given.
+        # 877: libass shapes Thai/Lao/Khmer/Myanmar/Indic marks only with harfbuzz, and the
+        # subtitles= filter has no shaping option (a Thai tone mark above an upper vowel is
+        # dropped, silently, with ffmpeg exiting 0), so those cues take the generated ASS too.
+        force_ass = True
+        side_notes.append("the cues hold text in braces, which a plain SRT burn does not draw ({...} is an override "
+                          "block to libass), so they were drawn through the generated ASS, braces included" if braces
+                          else "the cues are in a script libass shapes only with harfbuzz, which subtitles= does not "
+                               "do, so they were drawn through the generated ASS with shaping=complex")
     if emoji_plan and emoji_plan.get("box_px"):
         args._emoji_box_px = emoji_plan["box_px"]
 
@@ -1526,12 +2057,12 @@ def main() -> int:
             cues if (args.text or args.transcribe) else (
                 planned_cues if planned_cues is not None else parse_srt(srt_path)))
         if args.karaoke and not getattr(args, "_word_timings", None):
-            args._word_timings = whisper_word_timings(srt_path)
+            # Use the cue source's sidecar, even when layout rewrites the caller's SRT.
+            args._word_timings = shift_words(whisper_word_timings(
+                args.srt if args.srt and not (args.text or args.transcribe) else srt_path), args.offset)
         ass_path = args.write_ass or os.path.splitext(output)[0] + ".ass"
-        claim([ass_path])
-        w, h = meta["video"]["width"], meta["video"]["height"]
-        if meta["video"].get("rotation") in (90, -90, 270, -270):
-            w, h = h, w
+        claim([(ass_path, "ASS")])
+        w, h = display_size(meta["video"])
         if not STATE.dry_run:  # the generated ASS is an artifact of this run: a plan writes nothing
             write_ass(cues_for_ass, ass_path, args, w, h, video=args.input if meta.get("audio") else None)
         info(f"wrote {ass_path} ({len(cues_for_ass)} cues, animate={args.animate}, karaoke={args.karaoke})")
@@ -1539,10 +2070,23 @@ def main() -> int:
         generated_ass = True
     else:
         generated_ass = False
+    if not generated_ass and caption_stats.get("fit_scope") == "cue":
+        # A67: one size per cue is a {\fsN} override in the generated ASS; the plain SRT burn
+        # draws every cue at one FontSize, so the scope that was applied is the file's, and
+        # saying "cue" described sizes nobody drew. A caller's own --ass sets its sizes itself
+        # (styles, per-cue overrides): this tool decided none of them, so it claims no scope.
+        if args.ass:
+            caption_stats["fit_scope"] = None
+            side_notes.append("--fit-size-scope cue was not applied: the --ass file sets its own sizes, "
+                              "which this tool does not read or change")
+        else:
+            caption_stats["fit_scope"] = "file"
+            side_notes.append("--fit-size-scope cue applies on the generated-ASS route (--animate, --karaoke, emoji "
+                              "overlays); this burn draws every cue at one size (size_used), so the fit is file-scoped")
 
     if args.ass:
         if not generated_ass and not os.path.exists(args.ass) and not planned_ass:
-            die(f"ASS file not found: {args.ass}")
+            die(f"ASS file {absent_word(args.ass)}: {args.ass}")
     # 2.2.6: a burn whose cues are all blank, or all outside the video, draws nothing -- and used
     # to report verified. Count the cues that can actually be seen; none is a refusal.
     if generated_ass:
@@ -1586,14 +2130,18 @@ def main() -> int:
             side_notes.append(msg)
         caption_stats["cues_burned"] = burned
         caption_stats["cues_outside"] = outside
+    require_filter("ass" if args.ass else "subtitles", "burning captions")
+    # the path as a named option: with a positional first value a build without the filter fails at
+    # parse time ("No option name near ...") instead of saying "No such filter" (#393)
     if args.ass:
-        vf = f"ass={escape_filter_path(args.ass)}"
+        # 877: ask for complex shaping explicitly instead of trusting libass's auto choice
+        vf = f"ass=filename={escape_filter_path(args.ass)}" + (":shaping=complex" if _script in SHAPING_SCRIPTS else "")
         if args.fonts_dir:
             vf += f":fontsdir={escape_filter_path(args.fonts_dir)}"
     else:
         if not srt_path or (not os.path.exists(srt_path) and not planned_only
                             and not (STATE.dry_run and (args.text or args.transcribe))):
-            die(f"SRT file not found: {srt_path}")
+            die(f"SRT file {absent_word(srt_path)}: {srt_path}")
         style = [
             f"FontName={ass_font_name(args.font)}",
             f"FontSize={args.size}",
@@ -1604,11 +2152,13 @@ def main() -> int:
             f"Outline={args.outline:g}",
             f"Shadow={args.shadow:g}",
             f"Bold={-1 if args.bold else 0}",
-            f"Alignment={ALIGN[args.position]}",
+            f"Alignment={FORCE_STYLE_ALIGN[args.position]}",
             f"MarginV={args.margin}",
         ]
+        if ass_base_encoding(strip_srt_markup(text) for _, _, text in (burn_cues or ())) == -1:
+            style.append("Encoding=-1")
         force = ",".join(style).replace("\\", "\\\\").replace("'", "\\'")
-        vf = f"subtitles={escape_filter_path(srt_path)}:force_style='{force}'"
+        vf = f"subtitles=filename={escape_filter_path(srt_path)}:force_style='{force}'"
         if args.fonts_dir:
             vf += f":fontsdir={escape_filter_path(args.fonts_dir)}"
     if generated_ass or not args.ass:
@@ -1618,9 +2168,12 @@ def main() -> int:
         vf = drawn_chain(vf, meta, [args.color, args.outline_color]
                          + ([args.highlight_color, args.upcoming_color] if args.karaoke else []))
 
+    if square_pixels((meta or {}).get("video")):
+        vf = square_pixels(meta["video"]) + "," + vf
+        side_notes.append(square_pixels_note(meta["video"]))
     cmd = ffmpeg_base() + ["-i", args.input]
     chains, emoji_inputs = (emoji_filter_chain(emoji_plan or {}, "vsub", "vout", to_yuv=rgb_chain_to_bt709(meta),
-                                               base_chain=label_chain(meta, meta) if rgb_chain_to_bt709(meta) else "")
+                                               base_chain=layer_base_chain(meta), overlay_opts=overlay_format(meta))
                             if emoji_plan else ([], []))
     if chains:
         for spec in emoji_inputs:
@@ -1628,18 +2181,15 @@ def main() -> int:
             asset = spec[-1]
             if asset not in STATE.plan_inputs:
                 STATE.plan_inputs.append(asset)
-        graph = ";".join([f"[0:v]{vf}[vsub]"] + chains)
+        # the conform of a VFR source is the fps filter at the end of the chain (#512)
+        graph = cfr_at_input(";".join([f"[0:v]{vf}[vsub]"] + chains), meta)
         cmd += ["-filter_complex", graph, "-map", "[vout]"]
     else:
-        cmd += ["-map", "0:v:0", "-vf", vf]
+        cmd += ["-map", "0:v:0", "-vf", with_cfr(vf, meta)]
     if meta.get("audio"):
         cmd += ["-map", f"0:a:{args.audio_stream}"]
     cmd += video_args(meta, args.crf, args.preset) + cfr_args(meta)
     cmd += (aac_args() if meta.get("audio") else ["-an"]) + [output]
-    run(cmd)
-    result = probe(output, role="output")
-    info(f"wrote {output} ({fmt_secs(result.get('duration'))})")
-    extra = {"notes": side_notes} if side_notes else {}
     # 1.17.1: say so when the words on screen are the words that were handed in. This tool never
     # rewrites, shortens or translates a cue -- only line breaks, timing and type size move -- so
     # the honest sentence in a report ("the text is yours, unchanged") needs no extra judgement.
@@ -1655,8 +2205,15 @@ def main() -> int:
     if caption_stats["text_unchanged"]:
         info("caption text unchanged: the cues were burned exactly as given (line breaks, timing "
              "and type size only)")
+    STATE.recipe_extra = {"caption": dict(caption_stats, **ass_counts)}  # render.py's one-pass render (#357)
+    run(cmd)
+    result = probe(output, role="output")
+    info(f"wrote {output} ({fmt_secs(result.get('duration'))})")
+    extra = {"notes": side_notes} if side_notes else {}
     extra["caption"] = dict(caption_stats, **ass_counts)
     extra["font_used"] = font_used
+    if not STATE.dry_run:  # the union of the cues' boxes, at the middle of each (the longest always one)
+        extra["placement"] = measure_placement(cmd, meta, result["video"], sample_cues(burn_cues or [], meta.get("duration")))
     if getattr(args, "_asr", None):
         extra["transcription"] = args._asr
     if emoji_plan:
@@ -1665,7 +2222,9 @@ def main() -> int:
             notes.append("emoji rendered monochrome (no colour path on this ffmpeg; "
                          "--emoji-assets DIR for colour)")
         if emoji_plan["mode"] == "none":
-            notes.append("emoji stripped from the drawn text (--emoji none)")
+            # --emoji none was asked for only when it was: an auto run that can draw none says that
+            notes.append("emoji stripped from the drawn text (--emoji none)" if getattr(args, "emoji", "auto") == "none" else
+                         "emoji left out of the drawn text: nothing here draws them (--emoji auto; the emoji_not_drawn warning says why)")
         if emoji_plan["missing"]:
             notes.append("no PNG asset for " + ", ".join(emoji_plan["missing"]))
         if notes:

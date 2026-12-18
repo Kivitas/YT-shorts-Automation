@@ -1,7 +1,7 @@
 """Integration tests that run the REAL raea binary (skipped when raea or ffmpeg is missing).
 
-Each render costs ~30s (raea startup), so only two short layouts are rendered, with sources that
-raea itself refuses (B-frames; ProRes in .mov) to prove the edit-mezzanine step works.
+The two short layouts use H.264 with B-frames and ProRes .mov inputs to exercise the mezzanine
+path. A separate case checks the error and cleanup on invalid composition source.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def backend() -> rr.RaeaBackend:
 
 
 def test_split_layout_with_bframe_source(backend: rr.RaeaBackend, tmp_path: Path) -> None:
-    """H.264 with B-frames is refused by raea itself; the mezzanine makes it render."""
+    """A split layout renders from an H.264 source with B-frames."""
     src = _make(
         tmp_path / "src.mp4",
         codec_args=["-c:v", "libx264", "-pix_fmt", "yuv420p", "-bf", "2"],
@@ -78,7 +78,7 @@ def test_split_layout_with_bframe_source(backend: rr.RaeaBackend, tmp_path: Path
 
 
 def test_cam_gameplay_with_prores_mov_source(backend: rr.RaeaBackend, tmp_path: Path) -> None:
-    """ProRes .mov is refused ("no video track"); cam crop must show the red box on top."""
+    """A ProRes .mov source renders through the mezzanine with the camera crop on top."""
     src = _make(
         tmp_path / "src.mov",
         codec_args=["-c:v", "prores_ks", "-profile:v", "0", "-pix_fmt", "yuv422p10le"],
@@ -102,25 +102,28 @@ def test_cam_gameplay_with_prores_mov_source(backend: rr.RaeaBackend, tmp_path: 
     assert not (r > 180 and g < 60 and b < 60)
 
 
-def test_refused_source_gives_clear_error_and_no_leftovers(
+def test_invalid_composition_gives_clear_error_and_no_leftovers(
     backend: rr.RaeaBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """If the mezzanine is bypassed raea REFUSES a B-frame file; the error names the refusal."""
+    """An upstream compilation error is reported without leaving a partial video."""
     src = _make(
         tmp_path / "bf.mp4",
         codec_args=["-c:v", "libx264", "-pix_fmt", "yuv420p", "-bf", "2"],
         audio_args=["-c:a", "aac"],
     )
-    monkeypatch.setattr(
-        rr.MezzanineCache, "prepare", lambda self, s, **kw: s, raising=True
-    )  # feed the raw file straight to raea
+
+    def invalid_composition(_props, path):
+        path.write_text(")\n", encoding="utf-8")
+        return path
+
+    monkeypatch.setattr(rr, "write_job_composition", invalid_composition)
     req = RenderRequest(
-        job_id="it_refused",
+        job_id="it_invalid_composition",
         source_video=src,
         output_path=tmp_path / "out" / "x.mp4",
         layout_mode="full_center_crop",
     )
-    with pytest.raises(RenderFailedError, match="(?i)refus"):
+    with pytest.raises(RenderFailedError, match="raea render exited"):
         backend.render(req)
     assert not req.output_path.exists()
     assert not list((tmp_path / "out").glob("*"))

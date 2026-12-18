@@ -9,9 +9,8 @@ CLI used (verified against the raea repo, see raea/README.md):
     raea render JOB.tsx -o OUT.mp4 --composition short --w 1080 --h 1920 --fps 30 [extra_args]
     raea check OUT.mp4 --shape 9:16 --platform shorts -o OUT.check.json   (optional)
 
-Verified against the real raea binary: it REFUSES sources with B-frames and ProRes/.mov, so every
-input (source, cam file, background) is first re-encoded to an "edit mezzanine" (H.264 ``-bf 0``,
-yuv420p, AAC) in the job work dir, trimmed to the EDL window. ``raea --version`` does not exist.
+Inputs are staged as H.264 mezzanines (``-bf 0``, yuv420p, AAC) so older Raea releases can
+decode them and the composition sees a consistent edit window and frame rate.
 
 Props are embedded into the generated composition file as a constant instead of using
 ``--input``, because ``--input`` is documented only as the input-timeline file for games.
@@ -25,18 +24,22 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from pydantic import ValidationError
 
 from autoshorts.core.config import RaeaConfig
 from autoshorts.core.models import ZoomPunchIn
+from autoshorts.core.paths import RENDER_TOOLS_DIR, get_data_dir
 from autoshorts.core.render_spec import (
     CAM_GAMEPLAY_LAYOUT,
     CamLayoutSpec,
@@ -62,8 +65,8 @@ RAEA_DIR = Path(__file__).resolve().parents[3] / "raea"
 TEMPLATE_PATH = RAEA_DIR / "short.tsx"
 COMPOSITION_ID = "short"
 ENV_BINARY = "AUTOSHORTS_RAEA_BIN"
-MIN_TIMEOUT_SEC = 120.0
-STARTUP_SEC = 60.0  # raea needs ~20-50s to start even for a 2s clip
+MIN_TIMEOUT_SEC = 180.0
+STARTUP_SEC = 90.0  # Cold startup with software Vulkan can take over a minute.
 CHECK_TIMEOUT_SEC = 120.0
 MEZZ_MIN_TIMEOUT_SEC = 60.0
 MEZZ_MAX_LONG_EDGE = 2560
@@ -159,13 +162,17 @@ def _binary_candidates(configured: str | None) -> list[Path]:
 
 
 def find_raea_binary(configured: str | None = None) -> Path | None:
-    """Locate the raea executable: config path, $AUTOSHORTS_RAEA_BIN, PATH, ~/.raea/bin."""
+    """Locate an explicit, project-installed, system or upstream-installed Raea binary."""
     for cand in _binary_candidates(configured):
         if cand.is_file():
             return cand.absolute()
         resolved = shutil.which(str(cand))
         if resolved:
             return Path(resolved).absolute()
+    name = "raea.exe" if os.name == "nt" else "raea"
+    managed = RENDER_TOOLS_DIR / "raea" / "bin" / name
+    if managed.is_file():
+        return managed
     on_path = shutil.which("raea")
     if on_path:
         return Path(on_path).absolute()
@@ -174,6 +181,26 @@ def find_raea_binary(configured: str | None = None) -> Path | None:
         cand = home_bin / name
         if cand.is_file():
             return cand
+    return None
+
+
+@lru_cache(maxsize=8)
+def _read_version(binary: Path, _mtime_ns: int) -> str | None:
+    # The mtime invalidates a cached result when the binary is upgraded in place.
+    try:
+        proc = subprocess.run(
+            [str(binary), "--version"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    version = proc.stdout.strip()
+    if proc.returncode == 0 and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][\w.-]+)?", version):
+        return version
     return None
 
 
@@ -732,9 +759,16 @@ def summarize_failure(stderr: str, stdout: str, limit: int = 1500) -> str:
     raea stderr always carries harmless noise (missing assets dir, WebAssetPlugin...), so text
     alone never signals failure; this is only used after a non-zero exit.
     """
-    lines = [ln.strip() for ln in (stderr + "\n" + stdout).splitlines() if ln.strip()]
-    key = [ln for ln in lines if "refus" in ln.lower() or "error" in ln.lower()]
-    picked = key[:8] if key else lines[-12:]
+    lines = list(
+        dict.fromkeys(ln.strip() for ln in (stderr + "\n" + stdout).splitlines() if ln.strip())
+    )
+    key = [
+        ln
+        for ln in lines
+        if not ln.startswith("Fontconfig error:")
+        and any(word in ln.lower() for word in ("refus", "error", "failed", "panic"))
+    ]
+    picked = key[-8:] if key else lines[-12:]
     return "\n".join(picked)[-limit:]
 
 
@@ -750,7 +784,6 @@ class RaeaBackend:
 
     def __init__(self, config: RaeaConfig | None = None) -> None:
         self.config = config or RaeaConfig()
-        self._version: str | None = None  # raea has no --version flag; kept for result extras
         self._binary_cache: tuple[str | None, str | None, Path] | None = None
         self.last_diagnostics: dict[str, Any] = {}
 
@@ -771,7 +804,7 @@ class RaeaBackend:
         return found
 
     def is_available(self) -> bool:
-        """Cheap, cached "binary exists" check. raea has no ``--version`` so nothing is run."""
+        """Cheap, cached check that launches no subprocess."""
         try:
             return self.binary() is not None
         except Exception:
@@ -779,7 +812,12 @@ class RaeaBackend:
 
     @property
     def version(self) -> str | None:
-        return self._version
+        if (binary := self.binary()) is not None:
+            try:
+                return _read_version(binary, binary.stat().st_mtime_ns)
+            except OSError:
+                return None
+        return None
 
     # -- rendering ----------------------------------------------------------------
     def render(self, request: RenderRequest) -> RenderResult:
@@ -791,7 +829,7 @@ class RaeaBackend:
 
         media_mode = str(request.extras.get("raea_media_mode", "static"))
         out = Path(request.output_path)
-        tmp_out = out.with_name(f".{out.stem}.raea-{os.getpid()}.tmp{out.suffix or '.mp4'}")
+        tmp_out = out.with_name(f".{out.stem}.raea-{uuid4().hex}.tmp{out.suffix or '.mp4'}")
         work = Path(tempfile.mkdtemp(prefix=f"raea_{request.job_id}_"))
         try:
             props = build_props(request, media_mode=media_mode, trim_window=True)
@@ -829,7 +867,7 @@ class RaeaBackend:
             if self.config.run_check:
                 self.last_diagnostics = self._run_check(binary, out, work)
                 request.extras["raea_check"] = self.last_diagnostics
-            request.extras["raea_version"] = self._version
+            request.extras["raea_version"] = self.version
         except (RenderFailedError, RenderUnavailableError):
             raise
         except Exception as exc:  # unexpected IO errors etc. must still trigger fallback
@@ -867,6 +905,10 @@ class RaeaBackend:
 
     def _run_render(self, cmd: list[str], work: Path, timeout: float) -> None:
         env = {**os.environ, "RAEA_OFFLINE": os.environ.get("RAEA_OFFLINE", "1")}
+        if os.name != "nt" and not env.get("XDG_CACHE_HOME"):
+            cache = get_data_dir() / "cache" / "raea"
+            cache.mkdir(parents=True, exist_ok=True)
+            env["XDG_CACHE_HOME"] = str(cache)
         try:
             proc = run_command_with_cleanup(cmd, timeout=timeout, cwd=str(work), env=env)
         except subprocess.TimeoutExpired as exc:

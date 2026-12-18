@@ -1,0 +1,19 @@
+{
+  "raea": {
+    "release": "https://github.com/shinyobjectz/raea/releases/download/v0.2.0",
+    "assets": {
+      "Linux-x86_64": ["raea-0.2.0-linux-x86_64.tar.gz", "276fb2038eb6878d42549f0c2d14052ba86fc6fb2ae676980c6d87e545e99bc4"],
+      "Darwin-arm64": ["raea-0.2.0-macos-arm64.tar.gz", "fe662d11fc64fe6fe453b06b69845ed0ca476f50dbbd92c83da03e829382f7c9"],
+      "Windows-x86_64": ["raea-0.2.0-windows-x86_64.zip", "e7f038a32f76c66bd3f396d70181e7ac7c9e5edb8db9638b5c69940b43555286"]
+    }
+  },
+  "ffmpeg": {
+    "release": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-17-12-44",
+    "assets": {
+      "Linux-x86_64": ["ffmpeg-n9.1-54-gc04ebf51dc-linux64-gpl-9.1.tar.xz", "a1ca783619386ba677bc751b77d3835588e7f8a501004ca20d3fb241f8c9d3e6"],
+      "Linux-arm64": ["ffmpeg-n9.1-54-gc04ebf51dc-linuxarm64-gpl-9.1.tar.xz", "4d4aea8b6fd60129d610cc35db1de624ead05fc1f4d9cb50952df9c09fcb1d8a"],
+      "Windows-x86_64": ["ffmpeg-n9.1-54-gc04ebf51dc-win64-gpl-9.1.zip", "2de2a51d93a7379c41c71b55397342415a4934b28599e8781797ede58ead6dd6"],
+      "Windows-arm64": ["ffmpeg-n9.1-54-gc04ebf51dc-winarm64-gpl-9.1.zip", "541f02eb5add7db4edccc92e983c3ac49d0697cb24f78a6e5cf78d8b0ca8aa6a"]
+    }
+  }
+}
