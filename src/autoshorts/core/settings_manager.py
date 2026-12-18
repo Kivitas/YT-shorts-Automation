@@ -988,8 +988,9 @@ def apply_settings_update(
     # (for example upload.mode "bogus") would otherwise stay in config.yaml and make the
     # next start fail in load_config.
     # Validate a copy: UploadConfig's before-validator writes into the dict it receives.
+    # BaseSettings accepts _env_file at runtime, but mypy's generated signature omits it.
     try:
-        Settings(**copy.deepcopy(raw_yaml), _env_file=target_env)
+        Settings(**copy.deepcopy(raw_yaml), _env_file=target_env)  # type: ignore[call-arg]
     except Exception as e:
         raise ValueError(f"Settings were not saved: {e}") from e
 
@@ -1010,7 +1011,7 @@ def apply_settings_update(
                 atomic_write(target_config, original_bytes)
         raise
 
-    return Settings(**raw_yaml, _env_file=target_env)
+    return Settings(**raw_yaml, _env_file=target_env)  # type: ignore[call-arg]
 
 
 # -----------------------------------------------------------------------------
