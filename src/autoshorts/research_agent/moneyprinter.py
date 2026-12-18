@@ -492,7 +492,9 @@ async def _async_synthesize_edge_tts(
     output_audio_path.parent.mkdir(parents=True, exist_ok=True)
     output_words_path.parent.mkdir(parents=True, exist_ok=True)
 
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+    communicate = edge_tts.Communicate(
+        text=text, voice=voice, rate=rate, pitch=pitch, boundary="WordBoundary"
+    )
     words: list[dict[str, Any]] = []
     audio_buf = bytearray()
 
@@ -695,6 +697,9 @@ def synthesize_neural_tts(
     output_words_path: Path,
     rate: str = SHORTS_EDGE_RATE,
     pitch: str = "+0Hz",
+    *,
+    allow_placeholder: bool = True,
+    allow_kokoro: bool = True,
 ) -> tuple[Path, list[dict[str, Any]], float]:
     """Synthesize studio-quality voiceover via Microsoft Edge TTS with aligned words.
 
@@ -735,10 +740,15 @@ def synthesize_neural_tts(
         logger.info("TTS engine used: edge-tts")
         return result
     except Exception as tts_err:
-        logger.info("edge-tts live synthesis unavailable (%s); trying Kokoro.", tts_err)
-        kokoro_result = _try_kokoro_tts(text, voice, output_audio_path, output_words_path)
-        if kokoro_result is not None:
-            return kokoro_result
+        if allow_kokoro:
+            logger.info("edge-tts live synthesis unavailable (%s); trying Kokoro.", tts_err)
+            kokoro_result = _try_kokoro_tts(text, voice, output_audio_path, output_words_path)
+            if kokoro_result is not None:
+                return kokoro_result
+        if not allow_placeholder:
+            raise MediaError(
+                "Voiceover is unavailable. Check the speech connection or install local Kokoro voiceover."
+            ) from tts_err
         logger.error(
             "ROBOTIC FALLBACK VOICE IN USE: sine-tone narration replaces speech. "
             "Reason: edge-tts failed (%s) and Kokoro was unavailable or failed. "

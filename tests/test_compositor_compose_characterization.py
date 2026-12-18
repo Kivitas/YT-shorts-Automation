@@ -358,7 +358,10 @@ def _load_golden() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=[s.name for s in SPECS])
-def test_compose_argv_matches_golden(spec: _Spec, tmp_path: Path):
+def test_compose_argv_matches_golden(spec: _Spec, tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        "autoshorts.media.dopamine_effects._watermark_font_path", lambda: tmp_path / "font.ttf"
+    )
     """Every representative configuration builds the same ffmpeg argv, timeouts and outputs."""
     record = _record(tmp_path, spec)
 

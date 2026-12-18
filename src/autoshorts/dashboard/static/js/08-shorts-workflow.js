@@ -519,8 +519,11 @@ function shortsSyncReviewVideo(jobs) {
   shortsReviewRevision = revision;
   video.muted = false;
   video.src = `/api/video/${encodeURIComponent(job.id)}/preview?rev=${encodeURIComponent(job.updated_at || "")}`;
+  video.dataset.landscape = String(job.is_short === false);
   video.hidden = false;
   shortsElement("shorts-review-title").textContent = shortsJobTitle(job);
+  shortsElement("shorts-review-edit").hidden = Boolean(job.diagnostics?.professional);
+  shortsElement("professional-edit").hidden = !job.diagnostics?.professional;
   empty.hidden = true;
   actions.hidden = false;
 }
@@ -672,6 +675,64 @@ async function narrateShortsChatDraft() {
   } finally {
     button.disabled = false;
   }
+}
+
+let professionalJobId = "";
+let professionalReviewId = "";
+
+function shortsSyncProfessional(jobs) {
+  const job = jobs.find(item => item.id === professionalJobId);
+  if (!job) return;
+  if (job.status === "FAILED") {
+    shortsStatus("professional-status", job.error_message || "Generation failed.", true);
+  } else if (job.rendered_video_path) {
+    professionalReviewId = job.id;
+    const renderer = job.diagnostics?.professional?.captions;
+    shortsStatus("professional-status", renderer ? `Ready for review · ${renderer}` : "Ready for review");
+    shortsElement("professional-review").hidden = false;
+  } else {
+    shortsStatus("professional-status", job.diagnostics?.professional?.stage || "Rendering…");
+    return;
+  }
+  professionalJobId = "";
+  shortsElement("professional-render").disabled = false;
+}
+
+async function generateProfessionalVideo() {
+  const script = shortsValue("shorts-chat-draft");
+  const status = "professional-status";
+  if (!script) return shortsStatus(status, "Enter or review a script first.", true);
+  const button = shortsElement("professional-render");
+  button.disabled = true;
+  shortsElement("professional-review").hidden = true;
+  shortsStatus(status, "Starting Kinetic and voiceover…");
+  try {
+    const data = await shortsRequest("/api/studio/professional", "POST", {
+      script, title: shortsValue("professional-title"), format: shortsValue("professional-format"),
+      voice: shortsValue("professional-voice"), speech: shortsValue("professional-speech"),
+      captions: shortsValue("professional-captions"),
+    });
+    professionalJobId = data.job_id;
+    await refreshJobs();
+  } catch (error) {
+    shortsStatus(status, error.message, true);
+    button.disabled = false;
+  }
+}
+
+function editProfessionalScript(jobId = shortsReviewId) {
+  const job = _jobsCache.find(item => item.id === jobId);
+  const draft = job?.diagnostics?.professional?.draft;
+  const text = draft?.script || job?.selected_clips?.[0]?.candidate?.text;
+  if (!draft || !text) return;
+  selectShortsStep("source");
+  shortsElement("shorts-model-workspace").open = true;
+  for (const key of ["title", "format", "voice", "speech", "captions"]) {
+    shortsElement(`professional-${key}`).value = draft[key];
+  }
+  const script = shortsElement("shorts-chat-draft");
+  script.value = text;
+  script.focus();
 }
 
 function shortsConstrainEditor() {
@@ -1071,6 +1132,9 @@ function initShortsWorkflow() {
     "shorts-chat-use-reply": ["click", useShortsChatReply],
     "shorts-chat-animate": ["click", animateShortsChatDraft],
     "shorts-chat-narrate": ["click", narrateShortsChatDraft],
+    "professional-render": ["click", generateProfessionalVideo],
+    "professional-review": ["click", () => reviewShort(professionalReviewId)],
+    "professional-edit": ["click", () => editProfessionalScript()],
     "edit-sound-mode": ["change", () => shortsSyncSoundFields("edit")],
     "edit-clip-only": ["change", shortsConstrainEditor],
   };

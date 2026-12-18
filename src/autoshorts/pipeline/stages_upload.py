@@ -43,6 +43,7 @@ from autoshorts.uploader.studio_playwright import PlaywrightStudioUploader
 from autoshorts.uploader.verifier import YouTubeVerifier
 from autoshorts.uploader.youtube_api import (
     YouTubeApiUploader,
+    build_long_title,
     build_upload_description,
     build_upload_title,
 )
@@ -81,7 +82,11 @@ class UploadMixin:
         path = getattr(job, "rendered_video_path", None)
         if not path:
             return
-        delivery = check_delivery(Path(path))
+        delivery = (
+            check_delivery(Path(path))
+            if getattr(job, "is_short", True)
+            else check_delivery(Path(path), platform="youtube")
+        )
         hard = _hard_delivery_failures(delivery)
         issues = list(delivery.get("issues") or [])
         job.record_diagnostic(
@@ -117,12 +122,16 @@ class UploadMixin:
                 template=self.config.upload.title_template,
             )
         )
+        if not job.is_short:
+            title = build_long_title(job.publish_title or sel.title or meta.title)
 
         manual_hashtags = getattr(job, "publish_hashtags", None)
         hashtags = (
             manual_hashtags
             if manual_hashtags is not None
             else build_viral_hashtags(meta.title, hook, max_tags=MAX_TAGS_SHORTS)
+            if job.is_short
+            else []
         )
         source_url = public_source_link(meta.video_url)
         use_edited_metadata = (
@@ -257,7 +266,7 @@ class UploadMixin:
             if work_thumb.is_file():
                 thumbnail_path = work_thumb
 
-        tags = ["Shorts", "AutoShorts"]
+        tags = ["Shorts", "AutoShorts"] if job.is_short else ["AutoShorts"]
         if custom_tags:
             for ct in custom_tags:
                 if ct not in tags:
@@ -276,6 +285,7 @@ class UploadMixin:
                     kwargs["privacy_status"] = privacy
 
                 extra_upload_kwargs = {
+                    "is_short": job.is_short,
                     "category_id": category_id,
                     "default_language": default_language,
                     "altered_content": altered_content,
@@ -486,7 +496,7 @@ class UploadMixin:
         custom_tags = getattr(job, "custom_tags", None) or getattr(
             getattr(self.config, "upload", None), "custom_tags", []
         )
-        tags = ["Shorts", "AutoShorts"]
+        tags = ["Shorts", "AutoShorts"] if job.is_short else ["AutoShorts"]
         if custom_tags:
             for ct in custom_tags:
                 if ct not in tags:

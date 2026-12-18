@@ -67,6 +67,7 @@ python run.py studio chat "Write a 30-second script about tidal pools." --histor
 python run.py studio animate "/low-poly A tide pool fills as the water returns." --scenes 2 --wait
 python run.py studio use-animation ANIMATION_ID
 python run.py studio narrate - --title "Life in a Tide Pool" < narration.txt
+python run.py studio professional - --format video --speech local --captions remotion < narration.txt
 python run.py studio clip "https://www.youtube.com/watch?v=VIDEO_ID" --count 2
 python run.py studio job JOB_ID
 python run.py studio edit JOB_ID - < review-options.json

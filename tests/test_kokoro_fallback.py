@@ -12,9 +12,13 @@ from autoshorts.media import kokoro_fallback as kf
 from autoshorts.research_agent import moneyprinter as mp
 
 
+@pytest.fixture(autouse=True)
+def legacy_cli(monkeypatch):
+    monkeypatch.setattr(kf, "find_spec", lambda name: None)
+
+
 def test_unavailable_when_binary_missing(monkeypatch, tmp_path):
-    monkeypatch.setattr(kf.shutil, "which", lambda _n: None)
-    monkeypatch.setattr(kf, "_UV_TOOL_PATH", tmp_path / "nope.exe")
+    monkeypatch.setattr(kf, "_find_binary", lambda: None)
     assert kf.kokoro_available() is False
 
 
@@ -70,6 +74,24 @@ def test_voice_mapping():
     assert kf.map_voice("en-US-AriaNeural") == "af_sarah"
     assert kf.map_voice("en-US-ChristopherNeural") == "am_michael"
     assert kf.map_voice("fr-FR-Whatever") == "af_sarah"
+
+
+def test_onnx_writes_rendered_samples(tmp_path, monkeypatch):
+    import wave
+
+    import numpy as np
+
+    monkeypatch.setattr(kf, "find_spec", lambda name: object())
+    monkeypatch.setattr(kf, "_model_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        kf,
+        "_load_onnx",
+        lambda *_: SimpleNamespace(create=lambda *a, **kw: (np.array([0, 0.5, -0.5]), 24000)),
+    )
+    output = kf.synthesize_kokoro("hello", "en-US-AriaNeural", tmp_path / "voice.wav")
+    with wave.open(str(output), "rb") as voice:
+        assert voice.getframerate() == 24000
+        assert voice.getnframes() == 3
 
 
 async def _edge_boom(*a, **k):

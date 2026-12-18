@@ -70,7 +70,8 @@ def published_video_url(job: Job | None) -> str | None:
     result = getattr(job, "upload_result", None)
     if isinstance(result, UploadResult) and result.verification_kind != "local_export":
         try:
-            return f"https://youtube.com/shorts/{extract_video_id(result.video_id)}"
+            video_id = extract_video_id(result.video_id)
+            return f"https://youtube.com/{'shorts/' if getattr(job, 'is_short', True) else 'watch?v='}{video_id}"
         except InvalidURLError:
             return None
     return None
@@ -166,7 +167,7 @@ def apply_campaign_metadata(job: Job, description: str, hashtags: list[str] | No
     return description.encode("utf-8")[:budget].decode("utf-8", "ignore").rstrip() + footer
 
 
-def confirmed_video_url(value: str) -> str:
+def confirmed_video_url(value: str, *, is_short: bool = True) -> str:
     """Validate the submitted final URL without fetching it or retaining tracking data."""
     try:
         parsed = urlparse(value.strip())
@@ -174,8 +175,8 @@ def confirmed_video_url(value: str) -> str:
             raise ValueError
         video_id = extract_video_id(value)
     except (InvalidURLError, ValueError) as exc:
-        raise ValueError("Enter a valid HTTPS link to the uploaded YouTube Short.") from exc
-    return f"https://youtube.com/shorts/{video_id}"
+        raise ValueError("Enter a valid HTTPS link to the uploaded YouTube video.") from exc
+    return f"https://youtube.com/{'shorts/' if is_short else 'watch?v='}{video_id}"
 
 
 def select_job_uploader(mode: str | None, current: Any, config: Any, quota: Any) -> Any:

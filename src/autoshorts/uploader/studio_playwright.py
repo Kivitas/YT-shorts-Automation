@@ -21,7 +21,7 @@ from autoshorts.core.config import Settings
 from autoshorts.core.exceptions import UploadError
 from autoshorts.core.models import UploadResult
 from autoshorts.core.paths import get_data_dir
-from autoshorts.uploader.youtube_api import build_upload_title
+from autoshorts.uploader.youtube_api import build_long_title, build_upload_title
 
 logger = logging.getLogger(__name__)
 
@@ -674,16 +674,15 @@ class PlaywrightStudioUploader:
                 file_input.set_input_files(str(target_path.resolve()), timeout=_NAV_TIMEOUT_MS)
 
                 step = "details"
-                # Ensure #Shorts is in title
                 # Studio rejects titles over 100 chars and '<'/'>' characters.
-                shorts_title = build_upload_title(title)
+                upload_title = build_upload_title(title) if is_short else build_long_title(title)
                 description = _sanitize_description(description)
 
                 # Fill title textbox (first #textbox)
                 title_box = page.locator("#textbox").nth(0)
                 if hasattr(title_box, "wait_for") and callable(title_box.wait_for):
                     title_box.wait_for(state="visible", timeout=30000)
-                title_box.fill(shorts_title)
+                title_box.fill(upload_title)
 
                 # Fill description textbox (second #textbox)
                 if description:

@@ -10,9 +10,10 @@
 
 ## Quick Start: Launching AutoShorts Studio
 
-If `start.bat` is already present in your repository folder, double-click `start.bat` in Windows File Explorer or execute it from PowerShell / CMD:
+Install Node.js 22 or newer for professional video. Run `install.bat` for setup, then double-click `start.bat` or run it in a Command Prompt.
 
 ```cmd
+install.bat
 start.bat
 ```
 
@@ -58,11 +59,8 @@ rem   start.bat --no-browser     do not open a browser tab
 rem   start.bat --host 0.0.0.0   listen on another interface
 rem   start.bat --build-assets   force a rebuild of the longform sprite assets
 rem
-rem Video modes (choose "Video Mode" in the dashboard, or autoshorts run --streamer-cam):
-rem   Subway Surfers / Minecraft background, or streamer cam on top + their own gameplay.
-rem   Streamer-cam auto-detect uses OpenCV, installed on first run.
-rem
-rem Everything the app needs is installed on first run. Paste your API keys into .env.
+rem Use Studio for professional videos with local voiceover or for source clip editing.
+rem Install Node.js 22+ for Kinetic and Remotion. Add API keys to .env for connected services.
 rem =============================================================================
 setlocal EnableExtensions EnableDelayedExpansion
 title AutoShorts Studio Launcher
@@ -159,8 +157,8 @@ if not exist "%PYTHON_EXE%" (
 :venv_ready
 
 rem ----------------------------------------------------------------------------- core dependencies
-set "PY_DEPS_CHECK=import autoshorts, fastapi, uvicorn, playwright, edge_tts, google.genai, yt_dlp, imageio_ffmpeg, faster_whisper"
-"%UV_CMD%" sync --quiet >nul 2>&1
+set "PY_DEPS_CHECK=import autoshorts, fastapi, uvicorn, playwright, edge_tts, google.genai, yt_dlp, imageio_ffmpeg, faster_whisper, kokoro_onnx"
+"%UV_CMD%" sync --locked --quiet >nul 2>&1
 "%PYTHON_EXE%" -c "%PY_DEPS_CHECK%" >nul 2>&1
 if !ERRORLEVEL! equ 0 goto deps_ready
 echo %C_CYAN%[INFO]%C_RESET% Installing Python core dependencies - one time, this can take a few minutes...
@@ -190,17 +188,19 @@ echo %C_GREEN%[ OK ]%C_RESET% OpenCV ready
 :opencv_done
 
 rem ----------------------------------------------------------------------------- Remotion (optional captions engine + longform sprites)
-set "REMOTION_BIN=%~dp0remotion\node_modules\.bin\remotion.cmd"
-set "SATORI_DIR=%~dp0remotion\node_modules\satori"
 set "SPRITE_PNG=%~dp0assets\longform\sprites\navy_gradient.png"
 set "REMOTION_READY=0"
 if not exist "%~dp0remotion\package.json" goto remotion_done
-if exist "!REMOTION_BIN!" if exist "%SATORI_DIR%" set "REMOTION_READY=1" & goto remotion_ready
+"%PYTHON_EXE%" -c "from autoshorts.media.remotion_overlay import is_remotion_ready; raise SystemExit(not is_remotion_ready())"
+if !ERRORLEVEL! equ 0 (
+    set "REMOTION_READY=1"
+    goto remotion_ready
+)
 where npm >nul 2>&1
 if !ERRORLEVEL! neq 0 goto remotion_no_node
-echo %C_CYAN%[INFO]%C_RESET% Installing the Remotion caption renderer and longform assets - one time...
+echo %C_CYAN%[INFO]%C_RESET% Installing the pinned Remotion caption renderer and longform assets...
 pushd "%~dp0remotion"
-call npm install --no-audit --no-fund >nul 2>&1
+call npm ci --no-audit --no-fund >nul 2>&1
 if !ERRORLEVEL! neq 0 (
     popd
     echo %C_YELLOW%[NOTE]%C_RESET% Remotion install failed; word captions fall back to the ASS engine.
@@ -240,7 +240,9 @@ if not defined GEMINI_VAL echo %C_YELLOW%[NOTE]%C_RESET% GEMINI_API_KEY is empty
 rem ----------------------------------------------------------------------------- FFmpeg (full build with ffprobe)
 set "WINGET_LINKS=%LOCALAPPDATA%\Microsoft\WinGet\Links"
 if exist "%WINGET_LINKS%\ffprobe.exe" set "PATH=%WINGET_LINKS%;%PATH%"
-where ffprobe >nul 2>&1
+"%PYTHON_EXE%" -c "from autoshorts.media.encoder_probe import get_ffprobe_path; raise SystemExit(get_ffprobe_path() is None)"
+if !ERRORLEVEL! equ 0 goto ffmpeg_ready
+"%PYTHON_EXE%" scripts/install_render_tools.py ffmpeg
 if !ERRORLEVEL! equ 0 goto ffmpeg_ready
 where winget >nul 2>&1
 if !ERRORLEVEL! neq 0 goto ffmpeg_no_winget
@@ -253,6 +255,19 @@ goto ffmpeg_ready
 :ffmpeg_no_winget
 echo %C_YELLOW%[NOTE]%C_RESET% winget is not available. Install a full FFmpeg build from https://www.gyan.dev/ffmpeg/builds/ and run start.bat again.
 :ffmpeg_ready
+
+set "PROFESSIONAL_SETUP_FAILED=0"
+if "%MODE%"=="run" goto setup_professional
+if "%MODE%"=="install" goto setup_professional
+goto professional_ready
+:setup_professional
+"%PYTHON_EXE%" scripts/setup_studio.py
+if !ERRORLEVEL! neq 0 (
+    set "PROFESSIONAL_SETUP_FAILED=1"
+    echo %C_YELLOW%[NOTE]%C_RESET% Kinetic or local voice setup is incomplete. Other Studio modes are available.
+)
+if "%MODE%"=="install" "%PYTHON_EXE%" scripts/install_render_tools.py raea
+:professional_ready
 
 rem ----------------------------------------------------------------------------- runtime folders
 if not exist "assets\backgrounds" mkdir "assets\backgrounds"
@@ -276,8 +291,17 @@ rem Default MODE is "run" -> launch the dashboard
 goto run_dashboard
 
 :run_install
-echo %C_CYAN%[INFO]%C_RESET% Running complete installation...
-echo.
+if "%PROFESSIONAL_SETUP_FAILED%"=="1" (
+    echo %C_RED%[ERROR]%C_RESET% Professional video setup is incomplete. Resolve the setup error above and run the installer again.
+    pause
+    exit /b 1
+)
+"%PYTHON_EXE%" -c "from autoshorts.media.encoder_probe import get_ffprobe_path; raise SystemExit(get_ffprobe_path() is None)"
+if !ERRORLEVEL! neq 0 (
+    echo %C_RED%[ERROR]%C_RESET% Professional video requires FFmpeg and ffprobe. Install both and run the installer again.
+    pause
+    exit /b 1
+)
 echo %C_GREEN%[ OK ]%C_RESET% AutoShorts Studio installation complete!
 echo All core dependencies are installed.
 pause
@@ -294,8 +318,7 @@ exit /b !RC!
 echo Pre-flight diagnostics
 echo   Platform:   Windows %PROCESSOR_ARCHITECTURE%
 "%PYTHON_EXE%" -c "import sys; print('  Python:     ' + sys.version.split()[0])"
-where ffprobe >nul 2>&1
-if !ERRORLEVEL! equ 0 (echo   ffprobe:    found) else (echo   ffprobe:    missing ^(slower durations^))
+"%PYTHON_EXE%" -c "from autoshorts.media.encoder_probe import get_ffprobe_path; print('  ffprobe:    ' + (get_ffprobe_path() or 'missing'))"
 if exist ".env" (echo   .env:       present) else (echo   .env:       missing)
 "%PYTHON_EXE%" -c "import socket; s=socket.socket(); busy=s.connect_ex(('127.0.0.1', %PORT%))==0; s.close(); print('  Port %PORT%: ' + ('in use' if busy else 'free'))"
 "%PYTHON_EXE%" -c "import glob; print('  Background clips: ' + str(len(glob.glob('assets/backgrounds/**/*.mp4', recursive=True))))"
@@ -306,6 +329,7 @@ if !ERRORLEVEL! equ 0 (
     echo   OpenCV:     missing ^(streamer-cam needs a manual cam_rect^)
 )
 "%PYTHON_EXE%" -c "from autoshorts.media.raea_renderer import find_raea_binary as f; p=f(); print('  raea:       ' + (str(p) if p else 'not installed - Remotion/FFmpeg are used'))"
+"%PYTHON_EXE%" -c "from autoshorts.media.kinetic import kinetic_ready; from autoshorts.media.kokoro_fallback import kokoro_available; print('  Kinetic:    ', 'ready' if kinetic_ready() else 'setup needed'); print('  Local voice:', 'ready' if kokoro_available() else 'setup needed')"
 echo.
 echo.
 echo %C_GREEN%[ OK ]%C_RESET% Pre-flight complete

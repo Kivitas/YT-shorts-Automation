@@ -17,6 +17,8 @@ export const RemotionRoot: React.FC = () => {
         durationInFrames={Math.ceil(defaultCaptionProps.durationSec * defaultCaptionProps.fps)}
         calculateMetadata={({ props }: { props: CaptionOverlayProps }) => ({
           fps: props.fps,
+          width: props.width ?? 1080,
+          height: props.height ?? 1920,
           durationInFrames: Math.max(1, Math.ceil(props.durationSec * props.fps)),
         })}
       />

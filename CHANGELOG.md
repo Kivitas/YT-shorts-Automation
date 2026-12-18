@@ -11,12 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Professional Studio flow with Kinetic motion graphics, offline Kokoro voiceover, and selectable FFmpeg, Remotion, and Raea caption rendering for vertical Shorts and landscape videos.
 - **Clips-only mode** (`--clips-only`, `branding.clips_only`, `Job.clips_only`): render just the source clip with no Minecraft/Subway Surfers gameplay panel; never fetches a gameplay background for no-gameplay layouts.
 - **Topic-aware clip identification** (`decision/topic_segmentation.py`, `decision/window_slicer.py`): TextTiling-style topic shifts, topic-seeded candidate windows, topic start/end bonuses, pause-aware ends, penalty for openers that refer back to unseen context, reaction-cue (laughter/"no way") scoring, and diverse clip selection (`max_text_similarity`). Parameters tuned with `scripts/eval_topic_segmentation.py`.
 - **Editing**: filler sounds ("um"/"uh") and stutters cut as dead air; sample-accurate 12 ms audio dip at every jump-cut seam (no clicks); clip start/end snapped onto nearby hard scene cuts (`media/scene_snap.py`, `media.scene_snap`).
 
 ### Changed
 
+- Launchers install the pinned Kinetic engine and local voice assets. Updated Edge TTS to 7.4.2 or newer and Kokoro ONNX to 0.6.1. PyTorch is installed with the forecasting extra.
 - Upgraded Remotion to 4.0.550 and refreshed the vendored ffmpeg-skill toolkit to 4.40.24. Added checksum-pinned project installs for Raea 0.2.0 and a full FFmpeg 9.1 build with matching ffprobe.
 - Dashboard `app.js` split into ordered `static/js/*.js`; Wojak joke tables moved to JSON data files; swallowed exceptions now log tracebacks; ruff enforces S110; connectivity probe no longer treats blocked public DNS as offline (`AUTOSHORTS_CONNECTIVITY_PROBES`).
 

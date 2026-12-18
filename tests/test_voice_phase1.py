@@ -24,6 +24,30 @@ def test_shorts_edge_rate_constant_and_defaults() -> None:
     assert sig_async.parameters["rate"].default == "+12%"
 
 
+@pytest.mark.asyncio
+async def test_edge_requests_word_boundaries_for_caption_timing(monkeypatch, tmp_path) -> None:
+    class Speech:
+        def __init__(self, **settings):
+            assert settings["boundary"] == "WordBoundary"
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"sample"}
+            yield {
+                "type": "WordBoundary",
+                "text": "Hello",
+                "offset": 2_000_000,
+                "duration": 3_000_000,
+            }
+
+    monkeypatch.setattr("edge_tts.Communicate", Speech)
+    audio, words, duration = await moneyprinter._async_synthesize_edge_tts(
+        "Hello", "en-US-AriaNeural", tmp_path / "speech.mp3", tmp_path / "words.json"
+    )
+    assert audio.read_bytes() == b"sample"
+    assert [(word["word"], word["start"], word["end"]) for word in words] == [("Hello", 0.2, 0.5)]
+    assert duration == 0.5
+
+
 def test_longform_edge_rate_constant() -> None:
     assert tts.LONGFORM_EDGE_RATE == "+10%"
     # Voices are unchanged by the rate tuning.

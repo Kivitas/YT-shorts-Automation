@@ -162,6 +162,8 @@ def write_caption_plan(
     subtitle_position: str | None = None,
     text_transform: str | None = None,
     enable_emojis: bool = True,
+    width: int = 1080,
+    height: int = 1920,
 ) -> Path:
     """Write the Remotion input props as JSON.
 
@@ -208,6 +210,8 @@ def write_caption_plan(
         "bottomPercent": caption_top,
         "stylePreset": style_preset,
     }
+    if (width, height) != (1080, 1920):
+        payload.update(width=width, height=height)
     if top_percent is not None:
         payload["topPercent"] = caption_top
     if text_transform is not None:

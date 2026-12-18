@@ -351,7 +351,12 @@ SCENARIO_NAMES = [
 
 
 @pytest.mark.parametrize("name", SCENARIO_NAMES)
-def test_cam_compose_argv_matches_golden(name: str, tmp_path: Path, no_real_detection: None):
+def test_cam_compose_argv_matches_golden(
+    name: str, tmp_path: Path, no_real_detection: None, monkeypatch
+):
+    monkeypatch.setattr(
+        "autoshorts.media.dopamine_effects._watermark_font_path", lambda: tmp_path / "font.ttf"
+    )
     record = _record(tmp_path, _scenarios(tmp_path)[name])
     golden = json.loads(GOLDEN_PATH.read_text(encoding="utf-8")) if GOLDEN_PATH.is_file() else {}
     if os.environ.get(UPDATE_ENV) == "1":

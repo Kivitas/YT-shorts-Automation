@@ -275,7 +275,7 @@
                 <small id="shorts-animation-status" role="status" aria-live="polite"></small>
               </details>
               <details class="shorts-disclosure" id="shorts-model-workspace">
-                <summary>Plan with your model</summary>
+                <summary>Plan and create a professional video</summary>
                 <div class="studio-assist">
                   <div id="shorts-chat-history" class="studio-chat-history" role="log" aria-label="Planning conversation" aria-live="polite"></div>
                   <div class="control-group">
@@ -288,7 +288,7 @@
                   </div>
                   <div class="control-group">
                     <label for="shorts-chat-draft">Script or animation brief</label>
-                    <textarea id="shorts-chat-draft" rows="4" maxlength="6000" placeholder="Paste a narration script or start an animation brief with /low-poly"></textarea>
+                    <textarea id="shorts-chat-draft" rows="5" maxlength="18000" placeholder="Review your script here before you generate a video"></textarea>
                   </div>
                   <div class="shorts-action-row">
                     <button type="button" id="shorts-chat-use-reply" class="btn btn-secondary btn-sm" disabled>Use latest reply</button>
@@ -296,6 +296,24 @@
                     <button type="button" id="shorts-chat-narrate" class="btn btn-secondary btn-sm">Render narration</button>
                   </div>
                   <small id="shorts-chat-status" role="status" aria-live="polite"></small>
+                  <fieldset class="professional-studio">
+                    <legend>Professional video</legend>
+                    <div class="control-group">
+                      <label for="professional-title">Video title</label>
+                      <input id="professional-title" type="text" maxlength="100" placeholder="Use the script opening">
+                    </div>
+                    <div class="professional-options">
+                      <div class="control-group"><label for="professional-format">Format</label><select id="professional-format"><option value="short">Vertical Short · 9:16</option><option value="video">Landscape video · 16:9</option></select></div>
+                      <div class="control-group"><label for="professional-voice">Voice</label><select id="professional-voice"><option value="en-US-AriaNeural">Aria</option><option value="en-US-ChristopherNeural">Christopher</option></select></div>
+                      <div class="control-group"><label for="professional-speech">Voiceover engine</label><select id="professional-speech"><option value="auto">Automatic</option><option value="local">Kokoro · offline</option><option value="online">Connected speech</option></select></div>
+                      <div class="control-group"><label for="professional-captions">Caption renderer</label><select id="professional-captions"><option value="ffmpeg">FFmpeg</option><option value="remotion">Remotion</option><option value="raea">Raea</option><option value="off">Off</option></select></div>
+                    </div>
+                    <div class="shorts-action-row">
+                      <button type="button" id="professional-render" class="btn btn-primary">Generate professional video</button>
+                      <button type="button" id="professional-review" class="btn btn-secondary" hidden>Review video</button>
+                    </div>
+                    <small id="professional-status" role="status" aria-live="polite"></small>
+                  </fieldset>
                 </div>
               </details>
               <div class="shorts-input-row">
@@ -1109,6 +1127,7 @@
         <video id="shorts-review-video" controls playsinline preload="metadata" hidden></video>
         <div id="shorts-review-actions" class="shorts-action-row" hidden>
           <button type="button" id="shorts-review-edit" class="btn btn-secondary">Edit clip</button>
+          <button type="button" id="professional-edit" class="btn btn-secondary" hidden>Edit script</button>
           <button type="button" id="shorts-review-publish" class="btn btn-primary">Continue to Publish</button>
         </div>
       </section>

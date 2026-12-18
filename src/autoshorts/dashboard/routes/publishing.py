@@ -307,7 +307,7 @@ def register_publishing(app: FastAPI, *, pipe: Any, state_mgr: Any) -> None:
                     job.preview_video_path = str(path)
                 if request.video_url is not None:
                     try:
-                        url = confirmed_video_url(request.video_url)
+                        url = confirmed_video_url(request.video_url, is_short=job.is_short)
                     except ValueError as exc:
                         raise HTTPException(status_code=422, detail=str(exc)) from exc
                     manually_published = _record_manual_publish(job, url, state)

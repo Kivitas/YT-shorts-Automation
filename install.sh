@@ -2,9 +2,8 @@
 # =============================================================================
 # AutoShorts Studio - One-Click Installer for macOS / Linux
 #
-# Runs `start.sh --install`: creates .venv, installs the core Python dependencies
-# from pyproject.toml, adds OpenCV, installs the Remotion packages and builds the
-# longform sprites when Node.js is available. FFmpeg is installed via Homebrew when missing.
+# Runs `start.sh --install` to prepare Python, Kinetic, Kokoro and Remotion.
+# The launcher installs FFmpeg if needed and attempts the optional Raea setup.
 # =============================================================================
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

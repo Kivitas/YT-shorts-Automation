@@ -5676,3 +5676,29 @@ input:checked + .slider:before {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.professional-studio {
+  min-width: 0;
+  margin: 0.9rem 0 0;
+  padding: 0.8rem;
+  border: 1px solid var(--border-color, #475569);
+  border-radius: 0.75rem;
+}
+
+.professional-studio legend {
+  padding: 0 0.4rem;
+  font-weight: 650;
+}
+
+.professional-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.65rem;
+  margin-block: 0.6rem;
+}
+
+#shorts-review-video[data-landscape="true"] {
+  width: min(100%, 740px);
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}

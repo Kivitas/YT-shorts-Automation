@@ -12,11 +12,8 @@
 #   ./start.sh --host 0.0.0.0  listen on another interface
 #   ./start.sh --build-assets  force a rebuild of the longform sprite assets
 #
-# Video modes (choose "Video Mode" in the dashboard, or autoshorts run --streamer-cam):
-#   Subway Surfers / Minecraft background, or streamer cam on top + their own gameplay.
-#   Streamer-cam auto-detect uses OpenCV, installed on first run.
-#
-# Everything the app needs is installed on first run. Paste your API keys into .env.
+# Use Studio for professional videos with local voiceover or for source clip editing.
+# Install Node.js 22+ for Kinetic and Remotion. Add API keys to .env for connected services.
 # =============================================================================
 set -euo pipefail
 
@@ -132,8 +129,8 @@ fi
 [ -x "$PYTHON_EXE" ] || fail "Python environment missing at $PYTHON_EXE."
 
 # ----------------------------------------------------------------------------- core dependencies
-PY_CORE_CHECK="import autoshorts, fastapi, uvicorn, playwright, edge_tts, google.genai, yt_dlp, imageio_ffmpeg, faster_whisper"
-"$UV_CMD" sync --quiet || notice "uv sync reported a problem; checking imports anyway."
+PY_CORE_CHECK="import autoshorts, fastapi, uvicorn, playwright, edge_tts, google.genai, yt_dlp, imageio_ffmpeg, faster_whisper, kokoro_onnx"
+"$UV_CMD" sync --locked --quiet || notice "uv sync reported a problem; checking imports anyway."
 if ! "$PYTHON_EXE" -c "$PY_CORE_CHECK" >/dev/null 2>&1; then
     info "Installing Python core dependencies - one time, this can take a few minutes..."
     "$UV_CMD" pip install -e . >/dev/null 2>&1 || "$PYTHON_EXE" -m pip install -e . >/dev/null 2>&1 || true
@@ -196,7 +193,9 @@ fi
 
 # ----------------------------------------------------------------------------- FFmpeg (full build with ffprobe)
 if ! "$PYTHON_EXE" -c 'from autoshorts.media.encoder_probe import get_ffprobe_path; raise SystemExit(get_ffprobe_path() is None)'; then
-    if [ "$IS_GITBASH" -eq 1 ] && command -v winget.exe >/dev/null 2>&1; then
+    if "$PYTHON_EXE" scripts/install_render_tools.py ffmpeg; then
+        ok "Project FFmpeg and ffprobe are ready"
+    elif [ "$IS_GITBASH" -eq 1 ] && command -v winget.exe >/dev/null 2>&1; then
         info "Installing full FFmpeg (with ffprobe) through winget - one time..."
         winget.exe install --id Gyan.FFmpeg --exact --silent --accept-package-agreements --accept-source-agreements >/dev/null 2>&1 \
             || notice "winget could not install FFmpeg; durations use a slower fallback."
@@ -206,8 +205,17 @@ if ! "$PYTHON_EXE" -c 'from autoshorts.media.encoder_probe import get_ffprobe_pa
         info "Installing full FFmpeg (with ffprobe) through Homebrew - one time..."
         brew install ffmpeg >/dev/null 2>&1 || notice "Homebrew could not install ffmpeg; durations use a slower fallback."
     else
-        notice "Full FFmpeg (with ffprobe) is missing. Install Homebrew (https://brew.sh), then run: brew install ffmpeg"
+        notice "Full FFmpeg (with ffprobe) is missing. Install it using your system package manager."
     fi
+fi
+
+professional_setup_failed=0
+if { [ "$MODE" = "run" ] || [ "$MODE" = "install" ]; } && ! "$PYTHON_EXE" scripts/setup_studio.py; then
+    professional_setup_failed=1
+    notice "Kinetic or local voice setup is incomplete. Other Studio modes are available."
+fi
+if [ "$MODE" = "install" ]; then
+    "$PYTHON_EXE" scripts/install_render_tools.py raea || notice "Raea is optional. The Remotion and FFmpeg renderers are available."
 fi
 
 # ----------------------------------------------------------------------------- runtime folders
@@ -230,6 +238,7 @@ case "$MODE" in
         "$PYTHON_EXE" -c "import cv2; cv2.CascadeClassifier; print('  OpenCV:     ' + cv2.__version__ + ' - streamer-cam auto-detect ready')" 2>/dev/null \
             || echo "  OpenCV:     missing (streamer-cam needs a manual cam_rect)"
         "$PYTHON_EXE" -c "from autoshorts.media.raea_renderer import find_raea_binary as f; p=f(); print('  raea:       ' + (str(p) if p else 'not installed - Remotion/FFmpeg are used'))"
+        "$PYTHON_EXE" -c "from autoshorts.media.kinetic import kinetic_ready; from autoshorts.media.kokoro_fallback import kokoro_available; print('  Kinetic:    ', 'ready' if kinetic_ready() else 'setup needed'); print('  Local voice:', 'ready' if kokoro_available() else 'setup needed')"
         echo ""
         ok "Pre-flight complete"
         exit 0
@@ -238,7 +247,9 @@ case "$MODE" in
         exec "$PYTHON_EXE" scripts/collect_gameplay.py "${COLLECT_ARGS[@]+"${COLLECT_ARGS[@]}"}"
         ;;
     install)
-        info "Running complete installation..."
+        [ "$professional_setup_failed" -eq 0 ] || fail "Professional video setup is incomplete. Resolve the setup error above and run the installer again."
+        "$PYTHON_EXE" -c 'from autoshorts.media.encoder_probe import get_ffprobe_path; raise SystemExit(get_ffprobe_path() is None)' \
+            || fail "Professional video requires FFmpeg and ffprobe. Install both and run the installer again."
         ok "AutoShorts Studio installation complete!"
         exit 0
         ;;

@@ -82,7 +82,7 @@ On supported platforms, run `python scripts/install_render_tools.py ffmpeg raea`
 
 Remotion caption presets control phrase breaks, legibility, and word animation. Raea and FFmpeg ease foreground punch-ins around the edit, while subtitle timing counts overlapping jump cuts only once.
 
-In **Studio → Source → Plan with your model**, use the configured API provider to plan a Short. Copy a reply to the draft or paste your own script. Choose **Render narration** for a captioned Short from your text or **Animate brief** for an animation, optionally starting with a slash command.
+In **Studio → Source → Plan and create a professional video**, draft a script with your configured model or paste your own. Choose **Generate professional video** to make a vertical Short or landscape video with Kinetic motion graphics and AutoShorts voiceover. Choose FFmpeg, Remotion, or Raea captions, or export a clean master with captions off. The existing **Render narration** and **Animate brief** actions are also available. [Professional video setup and CLI](docs/professional-video.md)
 
 In **Publish**, choose Shorts, Long-form, or All videos. Enter a count and click **Push now**, or choose **Push all eligible**. Upload limits still apply, and clips that need native Shorts sounds or collaborator invites stay in the manual handoff.
 
@@ -245,129 +245,19 @@ Longform 16:9 videos are drawn frame by frame in Python (PIL) and use two assets
 
 The launchers install the Remotion packages and build the sprites on first run.
 
-## Quick Start (Windows One-Click Launcher)
+## Quick Start (Windows)
 
-> [!NOTE]
-> **Why `start.bat` is created locally:**
-> Windows SmartScreen often flags downloaded `.bat` files from the internet. To avoid security prompts, create your own local `start.bat` file in this directory.
-
-### Creating Your Local `start.bat` (Step-by-Step)
-*(Full standalone copy-paste guide also available in [docs/bat.md](docs/bat.md))*
-
-1. In this project folder, right-click an empty space and choose **New** &rarr; **Text Document**.
-2. Rename the file to **`start.bat`** (ensure file name extensions are visible in File Explorer view settings so it is named `start.bat` rather than `start.bat.txt`).
-3. Right-click **`start.bat`** and click **Edit** (or open it with Notepad).
-4. Copy and paste the following self-healing launcher script into the file and save:
+Install Node.js 22 or newer, then run these commands in the checkout:
 
 ```bat
-@echo off
-setlocal enabledelayedexpansion
-
-title AutoShorts Launcher
-
-echo =====================================================================
-echo                Starting AutoShorts Web Dashboard
-echo =====================================================================
-echo Dashboard URL: http://localhost:8765
-echo Preferred Browser: Microsoft Edge
-echo.
-
-cd /d "%~dp0"
-
-:: 1. Detect uv or python
-set "UV_CMD="
-where uv >nul 2>&1
-if %ERRORLEVEL% equ 0 (
-    set "UV_CMD=uv"
-) else if exist "%USERPROFILE%\.local\bin\uv.exe" (
-    set "UV_CMD=%USERPROFILE%\.local\bin\uv.exe"
-)
-
-where python >nul 2>&1
-set "HAS_PYTHON=%ERRORLEVEL%"
-
-:: 2. Check if .venv exists. If not, create it
-if not exist ".venv\Scripts\python.exe" (
-    echo [INFO] Virtual environment not found. Initializing .venv...
-    if defined UV_CMD (
-        echo [INFO] Creating virtual environment using uv...
-        "%UV_CMD%" venv --python 3.12 >nul 2>&1
-        if not exist ".venv\Scripts\python.exe" (
-            "%UV_CMD%" venv
-        )
-    ) else if %HAS_PYTHON% equ 0 (
-        echo [INFO] Creating virtual environment using Python venv...
-        python -m venv .venv
-    ) else (
-        echo [ERROR] Neither Python 3.11+ nor uv was found on your system PATH!
-        echo Please install Python from https://www.python.org/ or uv from https://astral.sh/uv
-        echo Ensure "Add Python to PATH" is checked during setup.
-        pause
-        exit /b 1
-    )
-
-    if not exist ".venv\Scripts\python.exe" (
-        echo [ERROR] Failed to initialize .venv virtual environment.
-        pause
-        exit /b 1
-    )
-    echo [INFO] Virtual environment created successfully.
-)
-
-:: 3. Check if core dependencies are installed
-".venv\Scripts\python.exe" -c "import autoshorts, playwright, imageio_ffmpeg" >nul 2>&1
-if %ERRORLEVEL% neq 0 (
-    echo [INFO] Core dependencies missing or incomplete. Installing packages...
-    if defined UV_CMD (
-        "%UV_CMD%" pip install -e .
-    ) else (
-        if not exist ".venv\Scripts\pip.exe" (
-            echo [INFO] Bootstrapping pip...
-            ".venv\Scripts\python.exe" -m ensurepip --default-pip >nul 2>&1
-        )
-        ".venv\Scripts\python.exe" -m pip install -e .
-    )
-
-    if %ERRORLEVEL% neq 0 (
-        echo [ERROR] Dependency installation failed. Please check your network connection.
-        pause
-        exit /b 1
-    )
-    echo [INFO] Dependencies installed successfully.
-)
-
-:: 4. Open browser to http://localhost:8765
-echo [INFO] Opening browser to http://localhost:8765 ...
-start "" "http://localhost:8765"
-
-:: 5. Launch AutoShorts
-echo [INFO] Launching AutoShorts server...
-".venv\Scripts\python.exe" run.py %*
-
-if %ERRORLEVEL% neq 0 (
-    echo.
-    echo [WARNING] AutoShorts exited with error code %ERRORLEVEL%.
-    pause
-)
-
-endlocal
+install.bat
+start.bat
 ```
 
-### Running AutoShorts
+The installer prepares Python, Remotion, Kinetic and the local voice assets, then attempts to install
+the pinned Raea build. Open Studio in your browser. [Local dashboard](http://localhost:8765) · [Windows launcher details](docs/bat.md)
 
-1. **One-Click Launch**:
-   - Double-click **`start.bat`**.
-   - Automatically bootstraps virtual environments, opens **`http://localhost:8765`** in your default browser, and launches the web dashboard.
-
-2. **One-Time YouTube Studio Browser Sign-In**:
-   - For zero-quota browser automation uploads (`upload.mode: studio`), run:
-     ```bash
-     python run.py edge-login
-     ```
-     (or click **"Sign In with Edge"** in the web dashboard header).
-   - This opens an isolated Microsoft Edge session with user profile persistence in `data/edge_profile`. Once signed into YouTube Studio, sessions persist across system reboots.
-
----
+For YouTube Studio browser uploads, select **Sign In with Edge** in the dashboard or run `python run.py edge-login`. The launcher keeps the browser profile in `data/edge_profile`.
 
 ## Quick Start (macOS Monterey 12+ & Unix One-Click Launcher)
 

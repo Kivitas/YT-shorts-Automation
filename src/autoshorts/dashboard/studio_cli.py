@@ -32,6 +32,14 @@ def register_studio_parser(subparsers: argparse._SubParsersAction) -> None:
     narration.add_argument("text", help="Script, or - to read stdin")
     narration.add_argument("--title")
     narration.add_argument("--voice")
+    professional = actions.add_parser("professional", help="Create a narrated Kinetic video")
+    professional.add_argument("text", help="Reviewed script, or - to read stdin")
+    professional.add_argument("--title", default="")
+    professional.add_argument("--format", choices=("short", "video"), default="short")
+    professional.add_argument("--speech", choices=("auto", "local", "online"), default="auto")
+    professional.add_argument(
+        "--captions", choices=("ffmpeg", "remotion", "raea", "off"), default="ffmpeg"
+    )
     clip = actions.add_parser(
         "clip", help="Create Shorts from a source URL or an approved campaign source"
     )
@@ -63,7 +71,7 @@ def register_studio_parser(subparsers: argparse._SubParsersAction) -> None:
 
 
 def _text(value: str) -> str:
-    return sys.stdin.read(12001).strip() if value == "-" else value
+    return sys.stdin.read(18001).strip() if value == "-" else value
 
 
 def _request(client: httpx.Client, method: str, path: str, **kwargs):
@@ -141,6 +149,19 @@ def _execute(args: argparse.Namespace, client: httpx.Client) -> dict:
         if not payload["script_body"].strip():
             raise AutoShortsError("Enter a narration script.")
         return _request(client, "POST", "/api/faceless/create", json=payload)
+    if action == "professional":
+        return _request(
+            client,
+            "POST",
+            "/api/studio/professional",
+            json={
+                "script": _text(args.text),
+                "title": args.title,
+                "format": args.format,
+                "speech": args.speech,
+                "captions": args.captions,
+            },
+        )
     if action == "clip":
         if not args.url and not (args.campaign and args.source):
             raise AutoShortsError("Provide a source URL or both --campaign and --source.")

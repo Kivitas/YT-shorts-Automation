@@ -7,6 +7,8 @@ export type CaptionOverlayProps = {
   words: CaptionWord[];
   durationSec: number;
   fps: number;
+  width?: number;
+  height?: number;
   wordsPerPage: number;
   activeColor: string;
   primaryColor: string;
@@ -40,7 +42,7 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
   stylePreset = "rapid",
 }) => {
   const frame = useCurrentFrame();
-  const { fps, width } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
   const t = frame / fps;
   const pages = useMemo(() => buildCaptionPages(words, wordsPerPage), [words, wordsPerPage]);
   const page = captionPageAt(pages, t);
@@ -76,7 +78,7 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
           textAlign: "center",
           fontFamily: cinematic ? "Georgia, serif" : FONT_DISPLAY,
           fontWeight: cinematic || minimal ? 600 : 800,
-          fontSize: fontSize * width / 1080,
+          fontSize: fontSize * Math.min(width, height) / 1080,
           lineHeight: 1.15,
           padding: `0 ${Math.round(width * 0.085)}px`,
           boxSizing: "border-box",

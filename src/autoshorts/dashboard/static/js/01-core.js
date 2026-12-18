@@ -547,6 +547,7 @@ async function refreshJobs() {
     _jobsCache = jobs;
     shortsSyncPublishJobs(_jobsCache);
     shortsSyncReviewVideo(_jobsCache);
+    shortsSyncProfessional(_jobsCache);
   } catch (err) {
     console.debug("Jobs refresh error:", err);
   }
@@ -630,21 +631,28 @@ function renderJobs(jobs) {
     const channel = (job.video_metadata && job.video_metadata.channel) ? `by ${job.video_metadata.channel}` : "";
     const hasVideo = job.rendered_video_path || job.preview_video_path;
     const ytId = job.youtube_video_id || (job.upload_result && job.upload_result.video_id);
+    const professional = Boolean(job.diagnostics?.professional);
 
     // Actions Buttons
     let actions = "";
-    actions += `<button class="btn btn-secondary btn-sm" onclick="openEditJobModal('${job.id}')">Edit clip</button>`;
+    if (professional) {
+      const label = job.status === "FAILED" ? "Edit and retry" : "Edit script";
+      actions += `<button class="btn btn-secondary btn-sm" onclick="editProfessionalScript('${job.id}')">${label}</button>`;
+    } else {
+      actions += `<button class="btn btn-secondary btn-sm" onclick="openEditJobModal('${job.id}')">Edit clip</button>`;
+    }
 
     if (hasVideo) {
       actions += `<button class="btn btn-secondary btn-sm" onclick="reviewShort('${job.id}')">Preview</button>`;
     }
     if (ytId) {
-      actions += `<a href="https://youtube.com/shorts/${ytId}" target="_blank" rel="noopener noreferrer" class="btn btn-yt btn-sm">▶ Open on YouTube ↗</a>`;
+      const url = job.is_short === false ? `https://youtube.com/watch?v=${ytId}` : `https://youtube.com/shorts/${ytId}`;
+      actions += `<a href="${url}" target="_blank" rel="noopener noreferrer" class="btn btn-yt btn-sm">▶ Open on YouTube ↗</a>`;
     }
     if (hasVideo && (job.status === "READY_FOR_REVIEW" || job.status === "SCHEDULED")) {
       actions += `<button class="btn btn-primary btn-sm" onclick="openShortsPublish('${job.id}')">Publish</button>`;
     }
-    if (job.status === "FAILED") {
+    if (job.status === "FAILED" && !professional) {
       actions += `<button class="btn btn-secondary btn-sm" onclick="retryJob('${job.id}')">🔄 Retry</button>`;
     }
     actions += `<button class="btn btn-danger btn-sm" onclick="cleanJobFiles('${job.id}')" title="Safely purge intermediate work files">🗑️ Clean Files</button>`;

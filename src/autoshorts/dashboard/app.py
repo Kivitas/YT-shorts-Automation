@@ -320,7 +320,7 @@ def create_app(
     # Per-area routers, registered after every helper above is defined.
     register_campaigns(app, campaigns=campaigns)
     register_animations(app, cfg=cfg, pipe=pipe, campaigns=campaigns)
-    register_studio_assist(app, cfg=cfg, pipe=pipe)
+    register_studio_assist(app, cfg=cfg, pipe=pipe, state_mgr=state_mgr)
     register_batch_publish(
         app, cfg=cfg, pipe=pipe, state_mgr=state_mgr, resolve_work_dir=_resolve_job_work_dir
     )
