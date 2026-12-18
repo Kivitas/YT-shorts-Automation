@@ -33,7 +33,6 @@ from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -829,52 +828,58 @@ class RaeaBackend:
 
         media_mode = str(request.extras.get("raea_media_mode", "static"))
         out = Path(request.output_path)
-        tmp_out = out.with_name(f".{out.stem}.raea-{uuid4().hex}.tmp{out.suffix or '.mp4'}")
-        work = Path(tempfile.mkdtemp(prefix=f"raea_{request.job_id}_"))
         try:
-            props = build_props(request, media_mode=media_mode, trim_window=True)
             out.parent.mkdir(parents=True, exist_ok=True)
-            self._stage_media(request, props, work)
-            comp = write_job_composition(props, work / "job.tsx")
-            (work / "props.json").write_text(
-                json.dumps(props, ensure_ascii=False), encoding="utf-8"
-            )
-            timeout = max(
-                MIN_TIMEOUT_SEC,
-                props["durationSec"] * self.config.timeout_sec_per_clip_sec + STARTUP_SEC,
-            )
-            cmd = [
-                str(binary),
-                "render",
-                str(comp),
-                "-o",
-                str(tmp_out),
-                "--composition",
-                COMPOSITION_ID,
-                "--w",
-                str(props["width"]),
-                "--h",
-                str(props["height"]),
-                "--fps",
-                str(props["fps"]),
-                *self.config.extra_args,
-            ]
-            self._run_render(cmd, work, timeout)
-            if props.get("sourceHasAudio", True):
-                self._remux_audio_aac(tmp_out)
-            info = self._validate_output(tmp_out, props)
-            os.replace(tmp_out, out)
-            if self.config.run_check:
-                self.last_diagnostics = self._run_check(binary, out, work)
-                request.extras["raea_check"] = self.last_diagnostics
-            request.extras["raea_version"] = self.version
+            # Raea 0.2 writes quality reports alongside its video. Stage them together.
+            with (
+                tempfile.TemporaryDirectory(
+                    prefix=f"raea_{request.job_id}_", ignore_cleanup_errors=True
+                ) as workspace,
+                tempfile.TemporaryDirectory(
+                    prefix=".raea-", dir=out.parent, ignore_cleanup_errors=True
+                ) as staging,
+            ):
+                work = Path(workspace)
+                tmp_out = Path(staging).resolve() / f"{out.stem}.tmp{out.suffix or '.mp4'}"
+                props = build_props(request, media_mode=media_mode, trim_window=True)
+                self._stage_media(request, props, work)
+                comp = write_job_composition(props, work / "job.tsx")
+                (work / "props.json").write_text(
+                    json.dumps(props, ensure_ascii=False), encoding="utf-8"
+                )
+                timeout = max(
+                    MIN_TIMEOUT_SEC,
+                    props["durationSec"] * self.config.timeout_sec_per_clip_sec + STARTUP_SEC,
+                )
+                cmd = [
+                    str(binary),
+                    "render",
+                    str(comp),
+                    "-o",
+                    str(tmp_out),
+                    "--composition",
+                    COMPOSITION_ID,
+                    "--w",
+                    str(props["width"]),
+                    "--h",
+                    str(props["height"]),
+                    "--fps",
+                    str(props["fps"]),
+                    *self.config.extra_args,
+                ]
+                self._run_render(cmd, work, timeout)
+                if props.get("sourceHasAudio", True):
+                    self._remux_audio_aac(tmp_out)
+                info = self._validate_output(tmp_out, props)
+                os.replace(tmp_out, out)
+                if self.config.run_check:
+                    self.last_diagnostics = self._run_check(binary, out, work)
+                    request.extras["raea_check"] = self.last_diagnostics
+                request.extras["raea_version"] = self.version
         except (RenderFailedError, RenderUnavailableError):
             raise
         except Exception as exc:  # unexpected IO errors etc. must still trigger fallback
             raise RenderFailedError(f"raea render crashed: {exc}") from exc
-        finally:
-            tmp_out.unlink(missing_ok=True)
-            shutil.rmtree(work, ignore_errors=True)
 
         return RenderResult(
             output_path=out,

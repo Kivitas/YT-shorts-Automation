@@ -218,6 +218,7 @@ def _backend_with_fake(
                 )
             if behaviour != "nofile":
                 out.write_bytes(b"mp4data")
+                out.with_suffix(".floor.json").write_text("{}", encoding="utf-8")
             # the generated composition must exist with baked props while raea runs
             comp = Path(cmd[2])
             assert comp.read_text(encoding="utf-8").startswith(f"const {rr.PROPS_CONST} = {{")

@@ -296,8 +296,9 @@ const HookCard = ({ text, durationSec }: { text: string; durationSec: number }) 
   const outP = clamp01((durationSec - t) / 0.25);
   const opacity = Math.min(inP, outP);
   const scale = interpolate(inP, [0, 1], [0.8, 1]);
+  const top = (P.watermark?.position.startsWith("top") ? 320 : 230) * P.height / 1920;
   return (
-    <div style={{ position: "absolute", left: 60, right: 60, top: 230, display: "flex", justifyContent: "center", opacity, transform: `scale(${scale})` }}>
+    <div style={{ position: "absolute", left: 60, right: 60, top, display: "flex", justifyContent: "center", opacity, transform: `scale(${scale})` }}>
       <div style={{ background: "rgba(10,10,20,0.82)", border: "6px solid #FFE600", borderRadius: 28, padding: "28px 40px" }}>
         <span style={{ fontFamily: FONT, fontWeight: 900, fontSize: 72, lineHeight: 1.12, color: "#FFFFFF", textAlign: "center", textShadow: outline(5) }}>{text.toUpperCase()}</span>
       </div>
@@ -340,20 +341,22 @@ const Watermark = ({ w }: { w: NonNullable<ShortProps["watermark"]> }) => {
   const left = w.position.endsWith("left");
   const bottom = w.position.startsWith("bottom");
   const center = w.position.endsWith("center");
+  const scaleX = P.width / 1080;
+  const scaleY = P.height / 1920;
   return (
     <div
       style={{
         position: "absolute",
-        top: bottom ? undefined : 70,
-        bottom: bottom ? 110 : undefined,
-        left: left ? 50 : center ? 0 : undefined,
-        right: !left && !center ? 50 : center ? 0 : undefined,
+        top: bottom ? undefined : 236 * scaleY,
+        bottom: bottom ? 440 * scaleY : undefined,
+        left: 60 * scaleX,
+        right: (bottom && !left && !center ? 150 : 60) * scaleX,
         display: "flex",
         justifyContent: center ? "center" : left ? "flex-start" : "flex-end",
         opacity: w.opacity,
       }}
     >
-      <span style={{ fontFamily: FONT, fontWeight: 800, fontSize: 38, color: "#FFFFFF", textShadow: outline(3) }}>{w.text}</span>
+      <span style={{ fontFamily: FONT, fontWeight: 800, fontSize: 46 * scaleX, color: "#FFFFFF", textShadow: outline(3) }}>{w.text}</span>
     </div>
   );
 };
